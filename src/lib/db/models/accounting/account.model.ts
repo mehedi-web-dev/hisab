@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import mongoose, { Schema, type Model } from "mongoose";
-import { AccountType } from "@/lib/db/types";
+import { AccountType, CashFlowCategory } from "@/lib/db/types";
 
 export interface IAccount {
   _id: string;
@@ -10,6 +10,7 @@ export interface IAccount {
   type: AccountType;
   category: string;
   subcategory: string | null;
+  cashFlowCategory: CashFlowCategory | null;
   parentAccountId: string | null;
   currency: string;
   isSystem: boolean;
@@ -32,6 +33,11 @@ const AccountSchema = new Schema<IAccount>(
     },
     category: { type: String, required: true, trim: true, default: "GENERAL" },
     subcategory: { type: String, default: null, trim: true },
+    cashFlowCategory: {
+      type: String,
+      enum: [...Object.values(CashFlowCategory), null],
+      default: null,
+    },
     parentAccountId: { type: String, default: null },
     currency: { type: String, required: true, uppercase: true },
     isSystem: { type: Boolean, default: false },

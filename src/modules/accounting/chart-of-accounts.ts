@@ -131,6 +131,7 @@ export async function listAccounts(
     type: acc.type,
     category: acc.category,
     subcategory: acc.subcategory,
+    cashFlowCategory: acc.cashFlowCategory ?? null,
     parentAccountId: acc.parentAccountId,
     currency: acc.currency,
     isSystem: acc.isSystem,
@@ -189,6 +190,7 @@ export async function createAccount(
     type: input.type,
     category: input.category,
     subcategory: input.subcategory ?? null,
+    cashFlowCategory: input.cashFlowCategory ?? null,
     parentAccountId: input.parentAccountId ?? null,
     currency: input.currency ?? context.organization.currency,
     isSystem: false,
@@ -263,6 +265,9 @@ export async function updateAccount(
   if (input.name !== undefined) updates.name = input.name;
   if (input.category !== undefined) updates.category = input.category;
   if (input.subcategory !== undefined) updates.subcategory = input.subcategory;
+  if (input.cashFlowCategory !== undefined) {
+    updates.cashFlowCategory = input.cashFlowCategory;
+  }
   if (input.parentAccountId !== undefined) {
     updates.parentAccountId = input.parentAccountId;
   }

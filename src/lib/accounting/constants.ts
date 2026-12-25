@@ -31,6 +31,16 @@ export const FiscalPeriodStatus = {
 export type FiscalPeriodStatus =
   (typeof FiscalPeriodStatus)[keyof typeof FiscalPeriodStatus];
 
+export const CashFlowCategory = {
+  OPERATING: "OPERATING",
+  INVESTING: "INVESTING",
+  FINANCING: "FINANCING",
+  CASH_EQUIVALENT: "CASH_EQUIVALENT",
+  NON_CASH: "NON_CASH",
+} as const;
+export type CashFlowCategory =
+  (typeof CashFlowCategory)[keyof typeof CashFlowCategory];
+
 const DEFAULT_SCALE = 4;
 
 /**

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AccountType } from "@/lib/db/types";
+import { AccountType, CashFlowCategory } from "@/lib/db/types";
 
 const decimalStringSchema = z
   .string()
@@ -18,6 +18,16 @@ export const createAccountSchema = z.object({
   ]),
   category: z.string().trim().min(2).max(60).default("GENERAL"),
   subcategory: z.string().trim().max(60).nullable().optional(),
+  cashFlowCategory: z
+    .enum([
+      CashFlowCategory.OPERATING,
+      CashFlowCategory.INVESTING,
+      CashFlowCategory.FINANCING,
+      CashFlowCategory.CASH_EQUIVALENT,
+      CashFlowCategory.NON_CASH,
+    ])
+    .nullable()
+    .optional(),
   parentAccountId: z.string().uuid().nullable().optional(),
   currency: z.string().trim().toUpperCase().length(3).optional(),
   description: z.string().trim().max(500).nullable().optional(),
@@ -27,6 +37,16 @@ export const updateAccountSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   category: z.string().trim().min(2).max(60).optional(),
   subcategory: z.string().trim().max(60).nullable().optional(),
+  cashFlowCategory: z
+    .enum([
+      CashFlowCategory.OPERATING,
+      CashFlowCategory.INVESTING,
+      CashFlowCategory.FINANCING,
+      CashFlowCategory.CASH_EQUIVALENT,
+      CashFlowCategory.NON_CASH,
+    ])
+    .nullable()
+    .optional(),
   parentAccountId: z.string().uuid().nullable().optional(),
   isActive: z.boolean().optional(),
   description: z.string().trim().max(500).nullable().optional(),
@@ -98,4 +118,29 @@ export const createOpeningBalancesSchema = z.object({
   description: z.string().trim().min(2).max(300).default("Opening Balances"),
   idempotencyKey: z.string().trim().min(4).max(128).optional(),
   lines: z.array(openingBalanceLineSchema).min(2),
+});
+
+export const balanceSheetQuerySchema = z.object({
+  asOfDate: z.coerce.date().optional(),
+});
+
+export const incomeStatementQuerySchema = z.object({
+  startDate: z.coerce.date(),
+  endDate: z.coerce.date(),
+  comparePrevious: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
+});
+
+export const cashFlowQuerySchema = z.object({
+  startDate: z.coerce.date(),
+  endDate: z.coerce.date(),
+});
+
+export const financialComparisonQuerySchema = z.object({
+  startDate: z.coerce.date(),
+  endDate: z.coerce.date(),
+  compareStartDate: z.coerce.date().optional(),
+  compareEndDate: z.coerce.date().optional(),
 });
