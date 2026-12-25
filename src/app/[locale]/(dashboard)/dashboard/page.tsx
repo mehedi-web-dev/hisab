@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { requireSessionUser } from "@/lib/auth/session";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import { MembershipModel } from "@/lib/db/models/membership.model";
 import { resolveTenantContext } from "@/modules/organizations/tenant";
 import { getOrganizationSubscription } from "@/modules/subscriptions/service";
 import { Badge } from "@/components/ui/badge";
@@ -35,12 +36,12 @@ export default async function DashboardOverviewPage({
   const user = await requireSessionUser();
   const context = await resolveTenantContext(user.id);
 
+  await connectToDatabase();
+
   const [memberCount, subscription] = await Promise.all([
-    prisma.membership.count({
-      where: {
-        organizationId: context.organization.id,
-        isActive: true,
-      },
+    MembershipModel.countDocuments({
+      organizationId: context.organization.id,
+      isActive: true,
     }),
     getOrganizationSubscription(context.organization.id),
   ]);

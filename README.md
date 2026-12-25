@@ -1,6 +1,6 @@
 # HISAB — Phase 1: Multi-Tenant SaaS Foundation
 
-HISAB is a production-oriented, multi-tenant SaaS Accounting & Financial Management Platform built with Next.js App Router, TypeScript (strict mode), Tailwind CSS, PostgreSQL, Prisma ORM, Auth.js, Zod, and `next-intl` (English & Bangla).
+HISAB is a production-oriented, multi-tenant SaaS Accounting & Financial Management Platform built with Next.js App Router, TypeScript (strict mode), Tailwind CSS, MongoDB Atlas, Mongoose ODM, Auth.js, Zod, and `next-intl` (English & Bangla).
 
 ## Phase 1 Features
 
@@ -42,11 +42,10 @@ tests/                     # Vitest unit & module tests
    ```
 
 2. **Configure environment variables**:
-   Copy `.env.example` to `.env` and set `DATABASE_URL` and `AUTH_SECRET`.
+   Copy `.env.example` to `.env` and set `MONGODB_URI` (MongoDB Atlas) and `AUTH_SECRET`.
 
-3. **Run Prisma migrations & seed plans**:
+3. **Seed initial subscription plans**:
    ```bash
-   npx prisma migrate dev --name init
    npm run db:seed
    ```
 

@@ -1,4 +1,8 @@
-import { BillingCycle, PlanCode, SubscriptionStatus } from "@prisma/client";
+import {
+  BillingCycle,
+  PlanCode,
+  SubscriptionStatus,
+} from "@/lib/db/types";
 
 export interface CheckoutSessionParams {
   organizationId: string;

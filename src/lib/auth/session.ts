@@ -1,5 +1,6 @@
 import { auth } from "./auth";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import { UserModel } from "@/lib/db/models/user.model";
 import { isPlatformSuperAdmin } from "@/lib/permissions/roles";
 import { ForbiddenError, UnauthorizedError } from "@/lib/security/errors";
 
@@ -33,7 +34,7 @@ export async function requireSessionUser(): Promise<AuthenticatedUser> {
 }
 
 /**
- * Requires platform-level Super Admin privileges, verified against the database.
+ * Requires platform-level Super Admin privileges, verified against MongoDB.
  */
 export async function requireSuperAdmin(): Promise<AuthenticatedUser> {
   const sessionUser = await requireSessionUser();
@@ -41,10 +42,10 @@ export async function requireSuperAdmin(): Promise<AuthenticatedUser> {
     throw new ForbiddenError("Super Admin access required");
   }
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: sessionUser.id },
-    select: { isSuperAdmin: true },
-  });
+  await connectToDatabase();
+  const dbUser = await UserModel.findById(sessionUser.id)
+    .select("isSuperAdmin")
+    .lean();
 
   if (!dbUser?.isSuperAdmin) {
     throw new ForbiddenError("Super Admin access required");

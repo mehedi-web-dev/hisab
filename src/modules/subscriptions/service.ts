@@ -1,14 +1,19 @@
+import type { ClientSession } from "mongoose";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import {
+  FeatureLimitModel,
+  SubscriptionModel,
+  SubscriptionPlanModel,
+} from "@/lib/db/models/subscription.model";
 import {
   BillingCycle,
   PlanCode,
-  Prisma,
   SubscriptionStatus,
-} from "@prisma/client";
-import { prisma } from "@/lib/db/prisma";
+  decimal128ToFixed,
+  toDecimal128,
+} from "@/lib/db/types";
 import { NotFoundError, PlanLimitError } from "@/lib/security/errors";
 import type { FeatureAccessResult, SubscriptionSummary } from "./types";
-
-type DbClient = Prisma.TransactionClient | typeof prisma;
 
 const DEFAULT_FREE_LIMITS = [
   {
@@ -39,50 +44,59 @@ const DEFAULT_FREE_LIMITS = [
 
 /**
  * Ensures the FREE subscription plan exists and initializes a default FREE subscription
- * for a newly created organization inside the caller's transaction.
+ * for a newly created organization inside the caller's MongoDB transaction session.
  */
 export async function initializeFreeSubscription(
-  db: DbClient,
-  organizationId: string
+  organizationId: string,
+  session?: ClientSession
 ) {
-  let freePlan = await db.subscriptionPlan.findUnique({
-    where: { code: PlanCode.FREE },
-  });
+  await connectToDatabase();
+
+  let freePlan = await SubscriptionPlanModel.findOne({
+    code: PlanCode.FREE,
+  }).session(session ?? null);
 
   if (!freePlan) {
-    freePlan = await db.subscriptionPlan.create({
-      data: {
-        code: PlanCode.FREE,
-        name: "Free",
-        description: "Essential foundation for solo founders and small teams.",
-        monthlyPrice: "0.00",
-        annualPrice: "0.00",
-        currency: "USD",
-        sortOrder: 1,
-        isActive: true,
-        featureLimits: {
-          create: DEFAULT_FREE_LIMITS,
+    const [createdPlan] = await SubscriptionPlanModel.create(
+      [
+        {
+          code: PlanCode.FREE,
+          name: "Free",
+          description: "Essential foundation for solo founders and small teams.",
+          monthlyPrice: toDecimal128("0.00"),
+          annualPrice: toDecimal128("0.00"),
+          currency: "USD",
+          sortOrder: 1,
+          isActive: true,
         },
-      },
-    });
+      ],
+      { session }
+    );
+    freePlan = createdPlan;
+
+    await FeatureLimitModel.create(
+      DEFAULT_FREE_LIMITS.map((limit) => ({
+        planId: freePlan!._id,
+        ...limit,
+      })),
+      { session, ordered: true }
+    );
   }
 
-  return db.subscription.create({
-    data: {
-      organizationId,
-      planId: freePlan.id,
-      status: SubscriptionStatus.ACTIVE,
-      billingCycle: BillingCycle.MONTHLY,
-      currentPeriodStart: new Date(),
-    },
-    include: {
-      plan: {
-        include: {
-          featureLimits: true,
-        },
+  const [subscription] = await SubscriptionModel.create(
+    [
+      {
+        organizationId,
+        planId: freePlan._id,
+        status: SubscriptionStatus.ACTIVE,
+        billingCycle: BillingCycle.MONTHLY,
+        currentPeriodStart: new Date(),
       },
-    },
-  });
+    ],
+    { session }
+  );
+
+  return subscription;
 }
 
 /**
@@ -91,25 +105,29 @@ export async function initializeFreeSubscription(
 export async function getOrganizationSubscription(
   organizationId: string
 ): Promise<SubscriptionSummary> {
-  const subscription = await prisma.subscription.findUnique({
-    where: { organizationId },
-    include: {
-      plan: {
-        include: {
-          featureLimits: {
-            orderBy: { featureKey: "asc" },
-          },
-        },
-      },
-    },
-  });
+  await connectToDatabase();
+
+  const subscription = await SubscriptionModel.findOne({
+    organizationId,
+  }).lean();
 
   if (!subscription) {
     throw new NotFoundError("Organization subscription not found");
   }
 
+  const [plan, featureLimits] = await Promise.all([
+    SubscriptionPlanModel.findById(subscription.planId).lean(),
+    FeatureLimitModel.find({ planId: subscription.planId })
+      .sort({ featureKey: 1 })
+      .lean(),
+  ]);
+
+  if (!plan) {
+    throw new NotFoundError("Subscription plan not found");
+  }
+
   return {
-    id: subscription.id,
+    id: subscription._id,
     organizationId: subscription.organizationId,
     status: subscription.status,
     billingCycle: subscription.billingCycle,
@@ -117,14 +135,14 @@ export async function getOrganizationSubscription(
     currentPeriodStart: subscription.currentPeriodStart,
     currentPeriodEnd: subscription.currentPeriodEnd,
     plan: {
-      id: subscription.plan.id,
-      code: subscription.plan.code,
-      name: subscription.plan.name,
-      description: subscription.plan.description,
-      monthlyPrice: subscription.plan.monthlyPrice.toFixed(2),
-      annualPrice: subscription.plan.annualPrice.toFixed(2),
-      currency: subscription.plan.currency,
-      featureLimits: subscription.plan.featureLimits.map((limit) => ({
+      id: plan._id,
+      code: plan.code,
+      name: plan.name,
+      description: plan.description,
+      monthlyPrice: decimal128ToFixed(plan.monthlyPrice),
+      annualPrice: decimal128ToFixed(plan.annualPrice),
+      currency: plan.currency,
+      featureLimits: featureLimits.map((limit) => ({
         featureKey: limit.featureKey,
         limitValue: limit.limitValue,
         isEnabled: limit.isEnabled,
@@ -140,21 +158,13 @@ export async function getOrganizationSubscription(
 export async function evaluateFeatureAccess(
   organizationId: string,
   featureKey: string,
-  currentUsage?: number,
-  db: DbClient = prisma
+  currentUsage?: number
 ): Promise<FeatureAccessResult> {
-  const subscription = await db.subscription.findUnique({
-    where: { organizationId },
-    include: {
-      plan: {
-        include: {
-          featureLimits: {
-            where: { featureKey },
-          },
-        },
-      },
-    },
-  });
+  await connectToDatabase();
+
+  const subscription = await SubscriptionModel.findOne({
+    organizationId,
+  }).lean();
 
   if (!subscription) {
     throw new NotFoundError("Organization subscription not found");
@@ -174,7 +184,11 @@ export async function evaluateFeatureAccess(
     };
   }
 
-  const feature = subscription.plan.featureLimits[0];
+  const feature = await FeatureLimitModel.findOne({
+    planId: subscription.planId,
+    featureKey,
+  }).lean();
+
   if (!feature) {
     return {
       featureKey,
@@ -224,14 +238,12 @@ export async function evaluateFeatureAccess(
 export async function assertFeatureAllowed(
   organizationId: string,
   featureKey: string,
-  currentUsage?: number,
-  db: DbClient = prisma
+  currentUsage?: number
 ): Promise<void> {
   const result = await evaluateFeatureAccess(
     organizationId,
     featureKey,
-    currentUsage,
-    db
+    currentUsage
   );
   if (!result.allowed) {
     throw new PlanLimitError(
@@ -244,29 +256,34 @@ export async function assertFeatureAllowed(
  * Lists all active subscription plans for pricing/upgrade displays.
  */
 export async function listActivePlans() {
-  const plans = await prisma.subscriptionPlan.findMany({
-    where: { isActive: true },
-    orderBy: { sortOrder: "asc" },
-    include: {
-      featureLimits: {
-        orderBy: { featureKey: "asc" },
-      },
-    },
-  });
+  await connectToDatabase();
+
+  const plans = await SubscriptionPlanModel.find({ isActive: true })
+    .sort({ sortOrder: 1 })
+    .lean();
+
+  const planIds = plans.map((p) => p._id);
+  const allLimits = await FeatureLimitModel.find({
+    planId: { $in: planIds },
+  })
+    .sort({ featureKey: 1 })
+    .lean();
 
   return plans.map((plan) => ({
-    id: plan.id,
+    id: plan._id,
     code: plan.code,
     name: plan.name,
     description: plan.description,
-    monthlyPrice: plan.monthlyPrice.toFixed(2),
-    annualPrice: plan.annualPrice.toFixed(2),
+    monthlyPrice: decimal128ToFixed(plan.monthlyPrice),
+    annualPrice: decimal128ToFixed(plan.annualPrice),
     currency: plan.currency,
-    featureLimits: plan.featureLimits.map((f) => ({
-      featureKey: f.featureKey,
-      limitValue: f.limitValue,
-      isEnabled: f.isEnabled,
-      description: f.description,
-    })),
+    featureLimits: allLimits
+      .filter((f) => f.planId === plan._id)
+      .map((f) => ({
+        featureKey: f.featureKey,
+        limitValue: f.limitValue,
+        isEnabled: f.isEnabled,
+        description: f.description,
+      })),
   }));
 }

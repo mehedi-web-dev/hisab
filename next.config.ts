@@ -4,7 +4,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pg", "@prisma/client", "@prisma/adapter-pg", "bcryptjs"],
+  serverExternalPackages: ["mongoose", "bcryptjs"],
   turbopack: {
     rules: {
       "*.css": {

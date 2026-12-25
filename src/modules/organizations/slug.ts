@@ -1,8 +1,6 @@
 import crypto from "crypto";
-import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db/prisma";
-
-type DbClient = Prisma.TransactionClient | typeof prisma;
+import type { ClientSession } from "mongoose";
+import { OrganizationModel } from "@/lib/db/models/organization.model";
 
 export function slugifyOrganizationName(name: string): string {
   const base = name
@@ -17,18 +15,18 @@ export function slugifyOrganizationName(name: string): string {
 }
 
 export async function generateUniqueOrganizationSlug(
-  db: DbClient,
   name: string,
-  preferredSlug?: string
+  preferredSlug?: string,
+  session?: ClientSession
 ): Promise<string> {
   const candidateBase = preferredSlug
     ? slugifyOrganizationName(preferredSlug)
     : slugifyOrganizationName(name);
 
-  const existing = await db.organization.findUnique({
-    where: { slug: candidateBase },
-    select: { id: true },
-  });
+  const existing = await OrganizationModel.findOne({ slug: candidateBase })
+    .select("_id")
+    .session(session ?? null)
+    .lean();
 
   if (!existing) {
     return candidateBase;
@@ -37,10 +35,10 @@ export async function generateUniqueOrganizationSlug(
   for (let i = 0; i < 5; i += 1) {
     const suffix = crypto.randomBytes(3).toString("hex");
     const candidate = `${candidateBase}-${suffix}`.slice(0, 60);
-    const conflict = await db.organization.findUnique({
-      where: { slug: candidate },
-      select: { id: true },
-    });
+    const conflict = await OrganizationModel.findOne({ slug: candidate })
+      .select("_id")
+      .session(session ?? null)
+      .lean();
     if (!conflict) {
       return candidate;
     }

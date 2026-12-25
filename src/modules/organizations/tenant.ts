@@ -1,13 +1,82 @@
-import { Organization, OrganizationRole, Membership } from "@prisma/client";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import { MembershipModel } from "@/lib/db/models/membership.model";
+import { OrganizationModel } from "@/lib/db/models/organization.model";
+import { UserModel } from "@/lib/db/models/user.model";
+import type { OrganizationRole } from "@/lib/db/types";
 import { hasPermission, type Permission } from "@/lib/permissions/roles";
 import { ForbiddenError, UnauthorizedError } from "@/lib/security/errors";
 
+export interface TenantOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  currency: string;
+  fiscalYearStartMonth: number;
+  timezone: string;
+  locale: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface TenantMembership {
+  id: string;
+  userId: string;
+  organizationId: string;
+  role: OrganizationRole;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface TenantContext {
   userId: string;
-  organization: Organization;
-  membership: Membership;
+  organization: TenantOrganization;
+  membership: TenantMembership;
   role: OrganizationRole;
+}
+
+function mapOrganization(doc: {
+  _id: string;
+  name: string;
+  slug: string;
+  currency: string;
+  fiscalYearStartMonth: number;
+  timezone: string;
+  locale: string;
+  createdAt: Date;
+  updatedAt: Date;
+}): TenantOrganization {
+  return {
+    id: doc._id,
+    name: doc.name,
+    slug: doc.slug,
+    currency: doc.currency,
+    fiscalYearStartMonth: doc.fiscalYearStartMonth,
+    timezone: doc.timezone,
+    locale: doc.locale,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function mapMembership(doc: {
+  _id: string;
+  userId: string;
+  organizationId: string;
+  role: OrganizationRole;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}): TenantMembership {
+  return {
+    id: doc._id,
+    userId: doc.userId,
+    organizationId: doc.organizationId,
+    role: doc.role,
+    isActive: doc.isActive,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
 }
 
 /**
@@ -27,18 +96,13 @@ export async function resolveTenantContext(
     throw new UnauthorizedError("Authentication required");
   }
 
+  await connectToDatabase();
+
   if (requestedOrganizationId) {
-    const membership = await prisma.membership.findUnique({
-      where: {
-        userId_organizationId: {
-          userId,
-          organizationId: requestedOrganizationId,
-        },
-      },
-      include: {
-        organization: true,
-      },
-    });
+    const membership = await MembershipModel.findOne({
+      userId,
+      organizationId: requestedOrganizationId,
+    }).lean();
 
     if (!membership || !membership.isActive) {
       throw new ForbiddenError(
@@ -47,52 +111,57 @@ export async function resolveTenantContext(
       );
     }
 
+    const organization = await OrganizationModel.findById(
+      membership.organizationId
+    ).lean();
+
+    if (!organization) {
+      throw new ForbiddenError(
+        "Organization not found.",
+        "CROSS_TENANT_ACCESS_DENIED"
+      );
+    }
+
     return {
       userId,
-      organization: membership.organization,
-      membership,
+      organization: mapOrganization(organization),
+      membership: mapMembership(membership),
       role: membership.role,
     };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { activeOrganizationId: true },
-  });
+  const user = await UserModel.findById(userId)
+    .select("activeOrganizationId")
+    .lean();
 
   if (user?.activeOrganizationId) {
-    const activeMembership = await prisma.membership.findUnique({
-      where: {
-        userId_organizationId: {
-          userId,
-          organizationId: user.activeOrganizationId,
-        },
-      },
-      include: {
-        organization: true,
-      },
-    });
+    const activeMembership = await MembershipModel.findOne({
+      userId,
+      organizationId: user.activeOrganizationId,
+    }).lean();
 
     if (activeMembership?.isActive) {
-      return {
-        userId,
-        organization: activeMembership.organization,
-        membership: activeMembership,
-        role: activeMembership.role,
-      };
+      const organization = await OrganizationModel.findById(
+        activeMembership.organizationId
+      ).lean();
+
+      if (organization) {
+        return {
+          userId,
+          organization: mapOrganization(organization),
+          membership: mapMembership(activeMembership),
+          role: activeMembership.role,
+        };
+      }
     }
   }
 
-  const fallbackMembership = await prisma.membership.findFirst({
-    where: {
-      userId,
-      isActive: true,
-    },
-    orderBy: { createdAt: "asc" },
-    include: {
-      organization: true,
-    },
-  });
+  const fallbackMembership = await MembershipModel.findOne({
+    userId,
+    isActive: true,
+  })
+    .sort({ createdAt: 1 })
+    .lean();
 
   if (!fallbackMembership) {
     throw new ForbiddenError(
@@ -101,16 +170,27 @@ export async function resolveTenantContext(
     );
   }
 
+  const fallbackOrg = await OrganizationModel.findById(
+    fallbackMembership.organizationId
+  ).lean();
+
+  if (!fallbackOrg) {
+    throw new ForbiddenError(
+      "No active organization membership found for this user.",
+      "NO_ORGANIZATION_MEMBERSHIP"
+    );
+  }
+
   return {
     userId,
-    organization: fallbackMembership.organization,
-    membership: fallbackMembership,
+    organization: mapOrganization(fallbackOrg),
+    membership: mapMembership(fallbackMembership),
     role: fallbackMembership.role,
   };
 }
 
 /**
- * Resolves tenant context and enforces an optional organization-level permission.
+ * Resolves tenant context and enforces an organization-level permission.
  */
 export async function requireOrganizationPermission(
   userId: string,

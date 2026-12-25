@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { pingDatabase } from "@/lib/db/mongodb";
 
 export async function GET() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    const ok = await pingDatabase();
+    if (!ok) {
+      return NextResponse.json(
+        { status: "degraded", database: "disconnected" },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ status: "ok", database: "connected" });
   } catch {
     return NextResponse.json(

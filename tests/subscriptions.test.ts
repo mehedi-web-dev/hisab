@@ -1,23 +1,31 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { PlanCode, SubscriptionStatus } from "@prisma/client";
+import { PlanCode, SubscriptionStatus } from "@/lib/db/types";
 import { PlanLimitError } from "@/lib/security/errors";
 
-const mockPrisma = {
-  subscriptionPlan: {
-    findUnique: vi.fn(),
-    create: vi.fn(),
-  },
-  subscription: {
-    create: vi.fn(),
-    findUnique: vi.fn(),
-  },
+const mockPlanModel = {
+  findOne: vi.fn(),
+  create: vi.fn(),
+};
+const mockSubModel = {
+  create: vi.fn(),
+  findOne: vi.fn(),
+};
+const mockFeatureLimitModel = {
+  findOne: vi.fn(),
+  create: vi.fn(),
 };
 
-vi.mock("@/lib/db/prisma", () => ({
-  prisma: mockPrisma,
+vi.mock("@/lib/db/mongodb", () => ({
+  connectToDatabase: vi.fn(async () => ({})),
 }));
 
-describe("Subscription Foundation & Feature Limits", () => {
+vi.mock("@/lib/db/models/subscription.model", () => ({
+  SubscriptionPlanModel: mockPlanModel,
+  SubscriptionModel: mockSubModel,
+  FeatureLimitModel: mockFeatureLimitModel,
+}));
+
+describe("Subscription Foundation & Feature Limits (MongoDB)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -27,18 +35,22 @@ describe("Subscription Foundation & Feature Limits", () => {
       "@/modules/subscriptions/service"
     );
 
-    mockPrisma.subscriptionPlan.findUnique.mockResolvedValue({
-      id: "plan-free",
-      code: PlanCode.FREE,
+    mockPlanModel.findOne.mockReturnValue({
+      session: async () => ({
+        _id: "plan-free",
+        code: PlanCode.FREE,
+      }),
     });
-    mockPrisma.subscription.create.mockResolvedValue({
-      id: "sub-1",
-      organizationId: "org-1",
-      planId: "plan-free",
-      status: SubscriptionStatus.ACTIVE,
-    });
+    mockSubModel.create.mockResolvedValue([
+      {
+        _id: "sub-1",
+        organizationId: "org-1",
+        planId: "plan-free",
+        status: SubscriptionStatus.ACTIVE,
+      },
+    ]);
 
-    const sub = await initializeFreeSubscription(mockPrisma as never, "org-1");
+    const sub = await initializeFreeSubscription("org-1");
     expect(sub.planId).toBe("plan-free");
     expect(sub.status).toBe(SubscriptionStatus.ACTIVE);
   });
@@ -48,19 +60,20 @@ describe("Subscription Foundation & Feature Limits", () => {
       "@/modules/subscriptions/service"
     );
 
-    mockPrisma.subscription.findUnique.mockResolvedValue({
-      id: "sub-1",
-      organizationId: "org-1",
-      status: SubscriptionStatus.ACTIVE,
-      plan: {
-        featureLimits: [
-          {
-            featureKey: "max_members",
-            limitValue: 2,
-            isEnabled: true,
-          },
-        ],
-      },
+    mockSubModel.findOne.mockReturnValue({
+      lean: async () => ({
+        _id: "sub-1",
+        organizationId: "org-1",
+        planId: "plan-free",
+        status: SubscriptionStatus.ACTIVE,
+      }),
+    });
+    mockFeatureLimitModel.findOne.mockReturnValue({
+      lean: async () => ({
+        featureKey: "max_members",
+        limitValue: 2,
+        isEnabled: true,
+      }),
     });
 
     const underLimit = await evaluateFeatureAccess("org-1", "max_members", 1);

@@ -1,15 +1,13 @@
 import { z } from "zod";
 
 const serverEnvSchema = z.object({
-  DATABASE_URL: z
+  MONGODB_URI: z
     .string()
-    .min(1, "DATABASE_URL is required")
+    .min(1, "MONGODB_URI is required")
     .refine(
       (val) =>
-        val.startsWith("postgresql://") ||
-        val.startsWith("postgres://") ||
-        val.startsWith("prisma+postgres://"),
-      "DATABASE_URL must be a valid PostgreSQL connection string"
+        val.startsWith("mongodb+srv://") || val.startsWith("mongodb://"),
+      "MONGODB_URI must be a valid MongoDB connection string"
     ),
   AUTH_SECRET: z
     .string()
@@ -38,7 +36,7 @@ export function getServerEnv(): ServerEnv {
   }
 
   const parsed = serverEnvSchema.safeParse({
-    DATABASE_URL: process.env.DATABASE_URL,
+    MONGODB_URI: process.env.MONGODB_URI,
     AUTH_SECRET: process.env.AUTH_SECRET,
     AUTH_URL: process.env.AUTH_URL || undefined,
     NODE_ENV: process.env.NODE_ENV,

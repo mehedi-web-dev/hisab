@@ -1,5 +1,5 @@
-import { OrganizationRole } from "@prisma/client";
 import { z } from "zod";
+import { OrganizationRole } from "@/lib/db/types";
 
 export const slugSchema = z
   .string()
@@ -60,7 +60,13 @@ export const inviteMemberSchema = z.object({
 });
 
 export const updateMemberRoleSchema = z.object({
-  role: z.nativeEnum(OrganizationRole),
+  role: z.enum([
+    OrganizationRole.OWNER,
+    OrganizationRole.ADMIN,
+    OrganizationRole.ACCOUNTANT,
+    OrganizationRole.STAFF,
+    OrganizationRole.VIEWER,
+  ]),
 });
 
 export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;

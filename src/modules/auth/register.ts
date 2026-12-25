@@ -1,5 +1,9 @@
-import { OrganizationRole } from "@prisma/client";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase, runInTransaction } from "@/lib/db/mongodb";
+import { AuditLogModel } from "@/lib/db/models/audit-log.model";
+import { MembershipModel } from "@/lib/db/models/membership.model";
+import { OrganizationModel } from "@/lib/db/models/organization.model";
+import { UserModel } from "@/lib/db/models/user.model";
+import { OrganizationRole } from "@/lib/db/types";
 import { ConflictError } from "@/lib/security/errors";
 import { hashPassword } from "@/lib/security/password";
 import { registerSchema, type RegisterInput } from "@/lib/validation/auth";
@@ -26,7 +30,7 @@ export interface RegistrationResult {
 }
 
 /**
- * Registers a new user atomically inside a database transaction:
+ * Registers a new user atomically inside a MongoDB multi-document transaction:
  * 1. Creates User (never allows public registration to create Super Admin)
  * 2. Creates Organization with unique slug
  * 3. Creates OWNER Membership
@@ -38,10 +42,11 @@ export async function registerUserWithOrganization(
 ): Promise<RegistrationResult> {
   const input = registerSchema.parse(rawInput);
 
-  const existingUser = await prisma.user.findUnique({
-    where: { email: input.email },
-    select: { id: true },
-  });
+  await connectToDatabase();
+
+  const existingUser = await UserModel.findOne({ email: input.email })
+    .select("_id")
+    .lean();
 
   if (existingUser) {
     throw new ConflictError("An account with this email already exists.");
@@ -49,75 +54,86 @@ export async function registerUserWithOrganization(
 
   const passwordHash = await hashPassword(input.password);
 
-  return prisma.$transaction(async (tx) => {
-    const slug = await generateUniqueOrganizationSlug(tx, input.organizationName);
+  return runInTransaction(async (session) => {
+    const slug = await generateUniqueOrganizationSlug(
+      input.organizationName,
+      undefined,
+      session
+    );
 
-    const organization = await tx.organization.create({
-      data: {
-        name: input.organizationName,
-        slug,
-        locale: input.locale,
-      },
-    });
-
-    const user = await tx.user.create({
-      data: {
-        name: input.name,
-        email: input.email,
-        passwordHash,
-        isSuperAdmin: false, // Public registration can never create Super Admins
-        preferredLocale: input.locale,
-        activeOrganizationId: organization.id,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        preferredLocale: true,
-        activeOrganizationId: true,
-      },
-    });
-
-    const membership = await tx.membership.create({
-      data: {
-        userId: user.id,
-        organizationId: organization.id,
-        role: OrganizationRole.OWNER,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        role: true,
-      },
-    });
-
-    await initializeFreeSubscription(tx, organization.id);
-
-    await tx.auditLog.create({
-      data: {
-        organizationId: organization.id,
-        actorUserId: user.id,
-        action: "user.registered",
-        entityType: "User",
-        entityId: user.id,
-        metadata: {
-          organizationId: organization.id,
-          organizationSlug: organization.slug,
+    const [organization] = await OrganizationModel.create(
+      [
+        {
+          name: input.organizationName,
+          slug,
+          locale: input.locale,
         },
-      },
-    });
+      ],
+      { session }
+    );
+
+    const [user] = await UserModel.create(
+      [
+        {
+          name: input.name,
+          email: input.email,
+          passwordHash,
+          isSuperAdmin: false, // Public registration can never create Super Admins
+          preferredLocale: input.locale,
+          activeOrganizationId: organization._id,
+        },
+      ],
+      { session }
+    );
+
+    const [membership] = await MembershipModel.create(
+      [
+        {
+          userId: user._id,
+          organizationId: organization._id,
+          role: OrganizationRole.OWNER,
+          isActive: true,
+        },
+      ],
+      { session }
+    );
+
+    await initializeFreeSubscription(organization._id, session);
+
+    await AuditLogModel.create(
+      [
+        {
+          organizationId: organization._id,
+          actorUserId: user._id,
+          action: "user.registered",
+          entityType: "User",
+          entityId: user._id,
+          metadata: {
+            organizationId: organization._id,
+            organizationSlug: organization.slug,
+          },
+        },
+      ],
+      { session }
+    );
 
     return {
       user: {
-        ...user,
-        activeOrganizationId: organization.id,
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        preferredLocale: user.preferredLocale,
+        activeOrganizationId: organization._id,
       },
       organization: {
-        id: organization.id,
+        id: organization._id,
         name: organization.name,
         slug: organization.slug,
       },
-      membership,
+      membership: {
+        id: membership._id,
+        role: membership.role,
+      },
     };
   });
 }

@@ -1,7 +1,7 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { PrismaAdapter } from "@auth/prisma-adapter";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import { UserModel } from "@/lib/db/models/user.model";
 import { verifyPassword } from "@/lib/security/password";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { loginSchema } from "@/lib/validation/auth";
@@ -9,7 +9,6 @@ import { authConfig } from "./auth.config";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  adapter: PrismaAdapter(prisma),
   providers: [
     Credentials({
       name: "credentials",
@@ -34,19 +33,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           throw new Error("RATE_LIMITED");
         }
 
-        const user = await prisma.user.findUnique({
-          where: { email },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            image: true,
-            passwordHash: true,
-            isSuperAdmin: true,
-            preferredLocale: true,
-            activeOrganizationId: true,
-          },
-        });
+        await connectToDatabase();
+
+        const user = await UserModel.findOne({ email })
+          .select(
+            "_id name email image passwordHash isSuperAdmin preferredLocale activeOrganizationId"
+          )
+          .lean();
 
         if (!user || !user.passwordHash) {
           return null;
@@ -58,7 +51,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         return {
-          id: user.id,
+          id: user._id,
           name: user.name,
           email: user.email,
           image: user.image,

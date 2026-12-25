@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireSuperAdmin } from "@/lib/auth/session";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import { OrganizationModel } from "@/lib/db/models/organization.model";
+import { SubscriptionPlanModel } from "@/lib/db/models/subscription.model";
+import { UserModel } from "@/lib/db/models/user.model";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default async function PlatformAdminPage({
@@ -18,10 +21,11 @@ export default async function PlatformAdminPage({
   }
 
   const t = await getTranslations("admin");
+  await connectToDatabase();
   const [userCount, orgCount, planCount] = await Promise.all([
-    prisma.user.count(),
-    prisma.organization.count(),
-    prisma.subscriptionPlan.count(),
+    UserModel.countDocuments(),
+    OrganizationModel.countDocuments(),
+    SubscriptionPlanModel.countDocuments(),
   ]);
 
   return (

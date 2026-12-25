@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { OrganizationRole } from "@prisma/client";
+import { OrganizationRole } from "@/lib/db/types";
 import {
   hasPermission,
   isPlatformSuperAdmin,
@@ -7,47 +7,57 @@ import {
 } from "@/lib/permissions/roles";
 import { ForbiddenError } from "@/lib/security/errors";
 
-const mockTx = {
-  organization: {
-    findUnique: vi.fn(),
-    create: vi.fn(),
-  },
-  membership: {
-    create: vi.fn(),
-  },
-  subscriptionPlan: {
-    findUnique: vi.fn(),
-    create: vi.fn(),
-  },
-  subscription: {
-    create: vi.fn(),
-  },
-  user: {
-    update: vi.fn(),
-  },
-  auditLog: {
-    create: vi.fn(),
-  },
+const mockSession = { id: "mongo-session-2" };
+
+const mockMembershipModel = {
+  findOne: vi.fn(),
+  create: vi.fn(),
+};
+const mockOrgModel = {
+  findById: vi.fn(),
+  findOne: vi.fn(),
+  create: vi.fn(),
+};
+const mockUserModel = {
+  findById: vi.fn(),
+  updateOne: vi.fn(),
+};
+const mockPlanModel = {
+  findOne: vi.fn(),
+};
+const mockSubModel = {
+  create: vi.fn(),
+};
+const mockAuditLogModel = {
+  create: vi.fn(),
 };
 
-const mockPrisma = {
-  membership: {
-    findUnique: vi.fn(),
-    findFirst: vi.fn(),
-  },
-  user: {
-    findUnique: vi.fn(),
-  },
-  $transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) =>
-    fn(mockTx)
+vi.mock("@/lib/db/mongodb", () => ({
+  connectToDatabase: vi.fn(async () => ({})),
+  runInTransaction: vi.fn(async (fn: (session: typeof mockSession) => Promise<unknown>) =>
+    fn(mockSession)
   ),
-};
-
-vi.mock("@/lib/db/prisma", () => ({
-  prisma: mockPrisma,
 }));
 
-describe("Multi-Tenant Isolation & Role-Based Authorization", () => {
+vi.mock("@/lib/db/models/membership.model", () => ({
+  MembershipModel: mockMembershipModel,
+}));
+vi.mock("@/lib/db/models/organization.model", () => ({
+  OrganizationModel: mockOrgModel,
+}));
+vi.mock("@/lib/db/models/user.model", () => ({
+  UserModel: mockUserModel,
+}));
+vi.mock("@/lib/db/models/subscription.model", () => ({
+  SubscriptionPlanModel: mockPlanModel,
+  SubscriptionModel: mockSubModel,
+  FeatureLimitModel: { create: vi.fn() },
+}));
+vi.mock("@/lib/db/models/audit-log.model", () => ({
+  AuditLogModel: mockAuditLogModel,
+}));
+
+describe("Multi-Tenant Isolation & Role-Based Authorization (MongoDB)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -86,7 +96,9 @@ describe("Multi-Tenant Isolation & Role-Based Authorization", () => {
       "@/modules/organizations/tenant"
     );
 
-    mockPrisma.membership.findUnique.mockResolvedValue(null);
+    mockMembershipModel.findOne.mockReturnValue({
+      lean: async () => null,
+    });
 
     await expect(
       resolveTenantContext("user-1", "other-tenant-org-id")
@@ -98,13 +110,14 @@ describe("Multi-Tenant Isolation & Role-Based Authorization", () => {
       "@/modules/organizations/tenant"
     );
 
-    mockPrisma.membership.findUnique.mockResolvedValue({
-      id: "mem-1",
-      userId: "user-1",
-      organizationId: "org-1",
-      role: OrganizationRole.ADMIN,
-      isActive: false,
-      organization: { id: "org-1", name: "Org 1", slug: "org-1" },
+    mockMembershipModel.findOne.mockReturnValue({
+      lean: async () => ({
+        _id: "mem-1",
+        userId: "user-1",
+        organizationId: "org-1",
+        role: OrganizationRole.ADMIN,
+        isActive: false,
+      }),
     });
 
     await expect(
@@ -117,13 +130,29 @@ describe("Multi-Tenant Isolation & Role-Based Authorization", () => {
       "@/modules/organizations/tenant"
     );
 
-    mockPrisma.membership.findUnique.mockResolvedValue({
-      id: "mem-viewer",
-      userId: "user-1",
-      organizationId: "org-1",
-      role: OrganizationRole.VIEWER,
-      isActive: true,
-      organization: { id: "org-1", name: "Org 1", slug: "org-1" },
+    mockMembershipModel.findOne.mockReturnValue({
+      lean: async () => ({
+        _id: "mem-viewer",
+        userId: "user-1",
+        organizationId: "org-1",
+        role: OrganizationRole.VIEWER,
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    });
+    mockOrgModel.findById.mockReturnValue({
+      lean: async () => ({
+        _id: "org-1",
+        name: "Org 1",
+        slug: "org-1",
+        currency: "BDT",
+        fiscalYearStartMonth: 7,
+        timezone: "Asia/Dhaka",
+        locale: "en",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
     });
 
     await expect(
@@ -143,25 +172,40 @@ describe("Multi-Tenant Isolation & Role-Based Authorization", () => {
       "@/modules/organizations/service"
     );
 
-    mockTx.organization.findUnique.mockResolvedValue(null);
-    mockTx.organization.create.mockResolvedValue({
-      id: "org-new",
-      name: "Meghna Ventures",
-      slug: "meghna-ventures",
+    mockOrgModel.findOne.mockReturnValue({
+      select: () => ({
+        session: () => ({
+          lean: async () => null,
+        }),
+      }),
     });
-    mockTx.membership.create.mockResolvedValue({
-      id: "mem-new",
-      role: OrganizationRole.OWNER,
+    mockOrgModel.create.mockResolvedValue([
+      {
+        _id: "org-new",
+        name: "Meghna Ventures",
+        slug: "meghna-ventures",
+        currency: "BDT",
+        fiscalYearStartMonth: 7,
+        timezone: "Asia/Dhaka",
+        locale: "en",
+      },
+    ]);
+    mockMembershipModel.create.mockResolvedValue([
+      {
+        _id: "mem-new",
+        role: OrganizationRole.OWNER,
+      },
+    ]);
+    mockPlanModel.findOne.mockReturnValue({
+      session: async () => ({ _id: "plan-free", code: "FREE" }),
     });
-    mockTx.subscriptionPlan.findUnique.mockResolvedValue({
-      id: "plan-free",
-      code: "FREE",
-    });
-    mockTx.subscription.create.mockResolvedValue({
-      id: "sub-new",
-      organizationId: "org-new",
-      planId: "plan-free",
-    });
+    mockSubModel.create.mockResolvedValue([
+      {
+        _id: "sub-new",
+        organizationId: "org-new",
+        planId: "plan-free",
+      },
+    ]);
 
     const created = await createOrganizationForUser("user-1", {
       name: "Meghna Ventures",
@@ -173,9 +217,10 @@ describe("Multi-Tenant Isolation & Role-Based Authorization", () => {
 
     expect(created.organization.id).toBe("org-new");
     expect(created.membership.role).toBe(OrganizationRole.OWNER);
-    expect(mockTx.user.update).toHaveBeenCalledWith({
-      where: { id: "user-1" },
-      data: { activeOrganizationId: "org-new" },
-    });
+    expect(mockUserModel.updateOne).toHaveBeenCalledWith(
+      { _id: "user-1" },
+      { $set: { activeOrganizationId: "org-new" } },
+      { session: mockSession }
+    );
   });
 });

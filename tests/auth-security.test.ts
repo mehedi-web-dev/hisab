@@ -1,47 +1,70 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { OrganizationRole } from "@prisma/client";
+import { OrganizationRole } from "@/lib/db/types";
 import { hashPassword, verifyPassword } from "@/lib/security/password";
 import { checkRateLimit, resetRateLimit } from "@/lib/security/rate-limit";
 import { loginSchema, registerSchema } from "@/lib/validation/auth";
 import { ConflictError } from "@/lib/security/errors";
 
-const mockTx = {
-  organization: {
-    findUnique: vi.fn(),
-    create: vi.fn(),
-  },
-  user: {
-    create: vi.fn(),
-  },
-  membership: {
-    create: vi.fn(),
-  },
-  subscriptionPlan: {
-    findUnique: vi.fn(),
-    create: vi.fn(),
-  },
-  subscription: {
-    create: vi.fn(),
-  },
-  auditLog: {
-    create: vi.fn(),
-  },
+const mockSession = { id: "mongo-session-1" };
+
+const mockUserModel = {
+  findOne: vi.fn(),
+  create: vi.fn(),
+};
+const mockOrgModel = {
+  findOne: vi.fn(),
+  create: vi.fn(),
+};
+const mockMembershipModel = {
+  create: vi.fn(),
+};
+const mockPlanModel = {
+  findOne: vi.fn(),
+  create: vi.fn(),
+};
+const mockSubModel = {
+  create: vi.fn(),
+};
+const mockAuditLogModel = {
+  create: vi.fn(),
 };
 
-const mockPrisma = {
-  user: {
-    findUnique: vi.fn(),
-  },
-  $transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) =>
-    fn(mockTx)
+vi.mock("@/lib/db/mongodb", () => ({
+  connectToDatabase: vi.fn(async () => ({})),
+  runInTransaction: vi.fn(async (fn: (session: typeof mockSession) => Promise<unknown>) =>
+    fn(mockSession)
   ),
-};
-
-vi.mock("@/lib/db/prisma", () => ({
-  prisma: mockPrisma,
 }));
 
-describe("Authentication & Password Security", () => {
+vi.mock("@/lib/db/models/user.model", () => ({ UserModel: mockUserModel }));
+vi.mock("@/lib/db/models/organization.model", () => ({
+  OrganizationModel: mockOrgModel,
+}));
+vi.mock("@/lib/db/models/membership.model", () => ({
+  MembershipModel: mockMembershipModel,
+}));
+vi.mock("@/lib/db/models/subscription.model", () => ({
+  SubscriptionPlanModel: mockPlanModel,
+  SubscriptionModel: mockSubModel,
+  FeatureLimitModel: { create: vi.fn() },
+}));
+vi.mock("@/lib/db/models/audit-log.model", () => ({
+  AuditLogModel: mockAuditLogModel,
+}));
+
+function chainLean(value: unknown) {
+  return {
+    select: () => ({
+      lean: async () => value,
+      session: () => ({
+        lean: async () => value,
+      }),
+    }),
+    session: () => Promise.resolve(value),
+  };
+}
+
+describe("Authentication & Password Security (MongoDB)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetRateLimit();
@@ -98,38 +121,45 @@ describe("Authentication & Password Security", () => {
     expect(blocked.remaining).toBe(0);
   });
 
-  it("registers a user, organization, OWNER membership, and FREE subscription atomically without allowing Super Admin", async () => {
+  it("registers a user, organization, OWNER membership, and FREE subscription inside a MongoDB transaction", async () => {
     const { registerUserWithOrganization } = await import(
       "@/modules/auth/register"
     );
 
-    mockPrisma.user.findUnique.mockResolvedValue(null);
-    mockTx.organization.findUnique.mockResolvedValue(null);
-    mockTx.organization.create.mockResolvedValue({
-      id: "org-1",
-      name: "Padma Trading",
-      slug: "padma-trading",
+    mockUserModel.findOne.mockReturnValue(chainLean(null));
+    mockOrgModel.findOne.mockReturnValue(chainLean(null));
+    mockOrgModel.create.mockResolvedValue([
+      {
+        _id: "org-1",
+        name: "Padma Trading",
+        slug: "padma-trading",
+      },
+    ]);
+    mockUserModel.create.mockResolvedValue([
+      {
+        _id: "user-1",
+        name: "Tariqul Islam",
+        email: "tariq@hisab.app",
+        preferredLocale: "en",
+        activeOrganizationId: "org-1",
+      },
+    ]);
+    mockMembershipModel.create.mockResolvedValue([
+      {
+        _id: "mem-1",
+        role: OrganizationRole.OWNER,
+      },
+    ]);
+    mockPlanModel.findOne.mockReturnValue({
+      session: async () => ({ _id: "plan-free", code: "FREE" }),
     });
-    mockTx.user.create.mockResolvedValue({
-      id: "user-1",
-      name: "Tariqul Islam",
-      email: "tariq@hisab.app",
-      preferredLocale: "en",
-      activeOrganizationId: "org-1",
-    });
-    mockTx.membership.create.mockResolvedValue({
-      id: "mem-1",
-      role: OrganizationRole.OWNER,
-    });
-    mockTx.subscriptionPlan.findUnique.mockResolvedValue({
-      id: "plan-free",
-      code: "FREE",
-    });
-    mockTx.subscription.create.mockResolvedValue({
-      id: "sub-1",
-      organizationId: "org-1",
-      planId: "plan-free",
-    });
+    mockSubModel.create.mockResolvedValue([
+      {
+        _id: "sub-1",
+        organizationId: "org-1",
+        planId: "plan-free",
+      },
+    ]);
 
     const result = await registerUserWithOrganization({
       name: "Tariqul Islam",
@@ -139,24 +169,24 @@ describe("Authentication & Password Security", () => {
       locale: "en",
     });
 
-    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(mockTx.user.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
+    expect(mockUserModel.create).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
           isSuperAdmin: false,
         }),
-      })
+      ],
+      { session: mockSession }
     );
     expect(result.membership.role).toBe(OrganizationRole.OWNER);
     expect(result.organization.slug).toBe("padma-trading");
-    expect(mockTx.subscription.create).toHaveBeenCalledTimes(1);
+    expect(mockSubModel.create).toHaveBeenCalledTimes(1);
   });
 
   it("rejects duplicate email registration with ConflictError", async () => {
     const { registerUserWithOrganization } = await import(
       "@/modules/auth/register"
     );
-    mockPrisma.user.findUnique.mockResolvedValue({ id: "existing-user" });
+    mockUserModel.findOne.mockReturnValue(chainLean({ _id: "existing-user" }));
 
     await expect(
       registerUserWithOrganization({

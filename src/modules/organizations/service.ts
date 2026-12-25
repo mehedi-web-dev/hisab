@@ -1,5 +1,13 @@
-import { OrganizationRole } from "@prisma/client";
-import { prisma } from "@/lib/db/prisma";
+import { connectToDatabase, runInTransaction } from "@/lib/db/mongodb";
+import { AuditLogModel } from "@/lib/db/models/audit-log.model";
+import { MembershipModel } from "@/lib/db/models/membership.model";
+import { OrganizationModel } from "@/lib/db/models/organization.model";
+import {
+  SubscriptionModel,
+  SubscriptionPlanModel,
+} from "@/lib/db/models/subscription.model";
+import { UserModel } from "@/lib/db/models/user.model";
+import { OrganizationRole, PlanCode } from "@/lib/db/types";
 import { ConflictError } from "@/lib/security/errors";
 import {
   createOrganizationSchema,
@@ -15,47 +23,56 @@ import { requireOrganizationPermission, resolveTenantContext } from "./tenant";
  * Lists all organizations where the user has an active membership.
  */
 export async function listUserOrganizations(userId: string) {
-  const memberships = await prisma.membership.findMany({
-    where: {
-      userId,
-      isActive: true,
-    },
-    orderBy: { createdAt: "asc" },
-    include: {
-      organization: {
-        include: {
-          subscription: {
-            include: {
-              plan: {
-                select: {
-                  code: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  await connectToDatabase();
 
-  return memberships.map((m) => ({
-    id: m.organization.id,
-    name: m.organization.name,
-    slug: m.organization.slug,
-    currency: m.organization.currency,
-    fiscalYearStartMonth: m.organization.fiscalYearStartMonth,
-    timezone: m.organization.timezone,
-    locale: m.organization.locale,
-    role: m.role,
-    planCode: m.organization.subscription?.plan.code ?? "FREE",
-    planName: m.organization.subscription?.plan.name ?? "Free",
-    createdAt: m.organization.createdAt,
-  }));
+  const memberships = await MembershipModel.find({
+    userId,
+    isActive: true,
+  })
+    .sort({ createdAt: 1 })
+    .lean();
+
+  if (memberships.length === 0) {
+    return [];
+  }
+
+  const orgIds = memberships.map((m) => m.organizationId);
+  const [organizations, subscriptions, plans] = await Promise.all([
+    OrganizationModel.find({ _id: { $in: orgIds } }).lean(),
+    SubscriptionModel.find({ organizationId: { $in: orgIds } }).lean(),
+    SubscriptionPlanModel.find({}).lean(),
+  ]);
+
+  const orgMap = new Map(organizations.map((o) => [o._id, o]));
+  const subMap = new Map(subscriptions.map((s) => [s.organizationId, s]));
+  const planMap = new Map(plans.map((p) => [p._id, p]));
+
+  return memberships
+    .map((m) => {
+      const org = orgMap.get(m.organizationId);
+      if (!org) return null;
+      const sub = subMap.get(org._id);
+      const plan = sub ? planMap.get(sub.planId) : undefined;
+
+      return {
+        id: org._id,
+        name: org.name,
+        slug: org.slug,
+        currency: org.currency,
+        fiscalYearStartMonth: org.fiscalYearStartMonth,
+        timezone: org.timezone,
+        locale: org.locale,
+        role: m.role,
+        planCode: plan?.code ?? PlanCode.FREE,
+        planName: plan?.name ?? "Free",
+        createdAt: org.createdAt,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 }
 
 /**
- * Creates a new organization for an authenticated user inside a transaction:
+ * Creates a new organization for an authenticated user inside a MongoDB transaction:
  * - Organization record with unique slug
  * - OWNER membership
  * - Default FREE subscription
@@ -68,67 +85,91 @@ export async function createOrganizationForUser(
 ) {
   const input = createOrganizationSchema.parse(rawInput);
 
-  return prisma.$transaction(async (tx) => {
+  return runInTransaction(async (session) => {
     if (input.slug) {
-      const existingSlug = await tx.organization.findUnique({
-        where: { slug: input.slug },
-        select: { id: true },
-      });
+      const existingSlug = await OrganizationModel.findOne({ slug: input.slug })
+        .select("_id")
+        .session(session)
+        .lean();
       if (existingSlug) {
         throw new ConflictError("Organization slug is already in use.");
       }
     }
 
     const slug = await generateUniqueOrganizationSlug(
-      tx,
       input.name,
-      input.slug
+      input.slug,
+      session
     );
 
-    const organization = await tx.organization.create({
-      data: {
-        name: input.name,
-        slug,
-        currency: input.currency,
-        fiscalYearStartMonth: input.fiscalYearStartMonth,
-        timezone: input.timezone,
-        locale: input.locale,
-      },
-    });
-
-    const membership = await tx.membership.create({
-      data: {
-        userId,
-        organizationId: organization.id,
-        role: OrganizationRole.OWNER,
-        isActive: true,
-      },
-    });
-
-    const subscription = await initializeFreeSubscription(tx, organization.id);
-
-    await tx.user.update({
-      where: { id: userId },
-      data: { activeOrganizationId: organization.id },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        organizationId: organization.id,
-        actorUserId: userId,
-        action: "organization.created",
-        entityType: "Organization",
-        entityId: organization.id,
-        metadata: {
-          name: organization.name,
-          slug: organization.slug,
+    const [organization] = await OrganizationModel.create(
+      [
+        {
+          name: input.name,
+          slug,
+          currency: input.currency,
+          fiscalYearStartMonth: input.fiscalYearStartMonth,
+          timezone: input.timezone,
+          locale: input.locale,
         },
-      },
-    });
+      ],
+      { session }
+    );
+
+    const [membership] = await MembershipModel.create(
+      [
+        {
+          userId,
+          organizationId: organization._id,
+          role: OrganizationRole.OWNER,
+          isActive: true,
+        },
+      ],
+      { session }
+    );
+
+    const subscription = await initializeFreeSubscription(
+      organization._id,
+      session
+    );
+
+    await UserModel.updateOne(
+      { _id: userId },
+      { $set: { activeOrganizationId: organization._id } },
+      { session }
+    );
+
+    await AuditLogModel.create(
+      [
+        {
+          organizationId: organization._id,
+          actorUserId: userId,
+          action: "organization.created",
+          entityType: "Organization",
+          entityId: organization._id,
+          metadata: {
+            name: organization.name,
+            slug: organization.slug,
+          },
+        },
+      ],
+      { session }
+    );
 
     return {
-      organization,
-      membership,
+      organization: {
+        id: organization._id,
+        name: organization.name,
+        slug: organization.slug,
+        currency: organization.currency,
+        fiscalYearStartMonth: organization.fiscalYearStartMonth,
+        timezone: organization.timezone,
+        locale: organization.locale,
+      },
+      membership: {
+        id: membership._id,
+        role: membership.role,
+      },
       subscription,
     };
   });
@@ -143,19 +184,17 @@ export async function switchActiveOrganization(
 ) {
   const context = await resolveTenantContext(userId, organizationId);
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { activeOrganizationId: context.organization.id },
-  });
+  await UserModel.updateOne(
+    { _id: userId },
+    { $set: { activeOrganizationId: context.organization.id } }
+  );
 
-  await prisma.auditLog.create({
-    data: {
-      organizationId: context.organization.id,
-      actorUserId: userId,
-      action: "organization.switched",
-      entityType: "Organization",
-      entityId: context.organization.id,
-    },
+  await AuditLogModel.create({
+    organizationId: context.organization.id,
+    actorUserId: userId,
+    action: "organization.switched",
+    entityType: "Organization",
+    entityId: context.organization.id,
   });
 
   return context;
@@ -177,31 +216,41 @@ export async function updateOrganizationSettings(
 
   const input = updateOrganizationSchema.parse(rawInput);
 
-  const updated = await prisma.organization.update({
-    where: { id: context.organization.id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.currency !== undefined ? { currency: input.currency } : {}),
-      ...(input.fiscalYearStartMonth !== undefined
-        ? { fiscalYearStartMonth: input.fiscalYearStartMonth }
-        : {}),
-      ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
-      ...(input.locale !== undefined ? { locale: input.locale } : {}),
+  const updates: Record<string, unknown> = {};
+  if (input.name !== undefined) updates.name = input.name;
+  if (input.currency !== undefined) updates.currency = input.currency;
+  if (input.fiscalYearStartMonth !== undefined) {
+    updates.fiscalYearStartMonth = input.fiscalYearStartMonth;
+  }
+  if (input.timezone !== undefined) updates.timezone = input.timezone;
+  if (input.locale !== undefined) updates.locale = input.locale;
+
+  const updated = await OrganizationModel.findByIdAndUpdate(
+    context.organization.id,
+    { $set: updates },
+    { new: true }
+  ).lean();
+
+  await AuditLogModel.create({
+    organizationId: context.organization.id,
+    actorUserId: userId,
+    action: "organization.updated",
+    entityType: "Organization",
+    entityId: context.organization.id,
+    metadata: {
+      updatedFields: Object.keys(input),
     },
   });
 
-  await prisma.auditLog.create({
-    data: {
-      organizationId: updated.id,
-      actorUserId: userId,
-      action: "organization.updated",
-      entityType: "Organization",
-      entityId: updated.id,
-      metadata: {
-        updatedFields: Object.keys(input),
-      },
-    },
-  });
-
-  return updated;
+  return updated
+    ? {
+        id: updated._id,
+        name: updated.name,
+        slug: updated.slug,
+        currency: updated.currency,
+        fiscalYearStartMonth: updated.fiscalYearStartMonth,
+        timezone: updated.timezone,
+        locale: updated.locale,
+      }
+    : null;
 }
