@@ -6,6 +6,8 @@ export interface IJournalLine {
   organizationId: string;
   journalEntryId: string;
   accountId: string;
+  customerId: string | null;
+  vendorId: string | null;
   lineNumber: number;
   description: string | null;
   debit: mongoose.Types.Decimal128;
@@ -21,6 +23,8 @@ const JournalLineSchema = new Schema<IJournalLine>(
     organizationId: { type: String, required: true, index: true },
     journalEntryId: { type: String, required: true },
     accountId: { type: String, required: true },
+    customerId: { type: String, default: null },
+    vendorId: { type: String, default: null },
     lineNumber: { type: Number, required: true, min: 1 },
     description: { type: String, default: null },
     debit: {
@@ -46,6 +50,8 @@ JournalLineSchema.index(
   { unique: true }
 );
 JournalLineSchema.index({ organizationId: 1, accountId: 1 });
+JournalLineSchema.index({ organizationId: 1, customerId: 1 });
+JournalLineSchema.index({ organizationId: 1, vendorId: 1 });
 
 export const JournalLineModel: Model<IJournalLine> =
   mongoose.models.JournalLine ??
