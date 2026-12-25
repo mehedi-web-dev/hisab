@@ -5,6 +5,8 @@ import {
   CreditCard,
   Landmark,
   Receipt,
+  Store,
+  UserCheck,
   Users,
   Wallet,
 } from "lucide-react";
@@ -12,7 +14,12 @@ import { Link } from "@/i18n/navigation";
 import { requireSessionUser } from "@/lib/auth/session";
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { MembershipModel } from "@/lib/db/models/membership.model";
+import { CustomerModel } from "@/lib/db/models/parties/customer.model";
+import { VendorModel } from "@/lib/db/models/parties/vendor.model";
+import { minorUnitsToFixed, parseDecimalToMinorUnits } from "@/lib/db/types";
+import { formatLocaleAmount } from "@/lib/accounting/report-export";
 import { resolveTenantContext } from "@/modules/organizations/tenant";
+import { getPartyOutstandingBalancesMap } from "@/modules/parties/subledger";
 import { getOrganizationSubscription } from "@/modules/subscriptions/service";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -38,13 +45,47 @@ export default async function DashboardOverviewPage({
 
   await connectToDatabase();
 
-  const [memberCount, subscription] = await Promise.all([
+  const [memberCount, subscription, customers, vendors] = await Promise.all([
     MembershipModel.countDocuments({
       organizationId: context.organization.id,
       isActive: true,
     }),
     getOrganizationSubscription(context.organization.id),
+    CustomerModel.find({ organizationId: context.organization.id })
+      .select("_id isActive")
+      .lean(),
+    VendorModel.find({ organizationId: context.organization.id })
+      .select("_id isActive")
+      .lean(),
   ]);
+
+  const [customerBalances, vendorBalances] = await Promise.all([
+    getPartyOutstandingBalancesMap(
+      context.organization.id,
+      "CUSTOMER",
+      customers.map((c) => c._id)
+    ),
+    getPartyOutstandingBalancesMap(
+      context.organization.id,
+      "VENDOR",
+      vendors.map((v) => v._id)
+    ),
+  ]);
+
+  let totalReceivablesUnits = BigInt(0);
+  for (const val of customerBalances.values()) {
+    totalReceivablesUnits += parseDecimalToMinorUnits(val);
+  }
+
+  let totalPayablesUnits = BigInt(0);
+  for (const val of vendorBalances.values()) {
+    totalPayablesUnits += parseDecimalToMinorUnits(val);
+  }
+
+  const activeCustomerCount = customers.filter((c) => c.isActive).length;
+  const activeVendorCount = vendors.filter((v) => v.isActive).length;
+  const totalReceivables = minorUnitsToFixed(totalReceivablesUnits);
+  const totalPayables = minorUnitsToFixed(totalPayablesUnits);
 
   const formattedCreatedDate = new Intl.DateTimeFormat(
     locale === "bn" ? "bn-BD" : "en-US",
@@ -156,6 +197,78 @@ export default async function DashboardOverviewPage({
             </p>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Business Contacts Summary */}
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold text-[#0f2744]">
+          {t("contactsSummaryTitle")}
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                {t("totalCustomers")}
+              </CardTitle>
+              <UserCheck className="h-4 w-4 text-[#0f2744]" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-slate-900">
+                {customers.length}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                {t("activeCustomers", { count: activeCustomerCount })}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                {t("totalReceivables")}
+              </CardTitle>
+              <Receipt className="h-4 w-4 text-[#0f2744]" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-xl font-bold text-slate-900 tabular-nums">
+                {context.organization.currency}{" "}
+                {formatLocaleAmount(totalReceivables, locale)}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                {t("totalVendors")}
+              </CardTitle>
+              <Store className="h-4 w-4 text-[#0f2744]" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-slate-900">
+                {vendors.length}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                {t("activeVendors", { count: activeVendorCount })}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                {t("totalPayables")}
+              </CardTitle>
+              <Wallet className="h-4 w-4 text-[#0f2744]" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-xl font-bold text-slate-900 tabular-nums">
+                {context.organization.currency}{" "}
+                {formatLocaleAmount(totalPayables, locale)}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Quick Foundation Actions */}
