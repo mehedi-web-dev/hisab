@@ -36,7 +36,7 @@ export function getServerEnv(): ServerEnv {
   }
 
   const parsed = serverEnvSchema.safeParse({
-    MONGODB_URI: process.env.MONGODB_URI,
+    MONGODB_URI: process.env.MONGODB_URI ?? process.env.MONGO_URI,
     AUTH_SECRET: process.env.AUTH_SECRET,
     AUTH_URL: process.env.AUTH_URL || undefined,
     NODE_ENV: process.env.NODE_ENV,

@@ -13,7 +13,7 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
     return globalForMongoose.mongooseConn;
   }
 
-  const uri = process.env.MONGODB_URI;
+  const uri = process.env.MONGODB_URI ?? process.env.MONGO_URI;
   if (!uri) {
     throw new Error("MONGODB_URI environment variable is not set.");
   }
