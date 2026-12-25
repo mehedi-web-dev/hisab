@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
+  ArrowLeftRight,
+  BarChart3,
   BookOpen,
   Building2,
   CalendarRange,
@@ -12,9 +14,11 @@ import {
   Landmark,
   LayoutDashboard,
   Menu,
+  PieChart,
   Scale,
   Settings,
   ShieldCheck,
+  TrendingUp,
   Users,
   X,
 } from "lucide-react";
@@ -105,6 +109,29 @@ export function DashboardShell({
     },
   ];
 
+  const financialReportsNavItems = [
+    {
+      href: "/accounting/reports/balance-sheet",
+      label: tNav("balanceSheet"),
+      icon: PieChart,
+    },
+    {
+      href: "/accounting/reports/income-statement",
+      label: tNav("incomeStatement"),
+      icon: TrendingUp,
+    },
+    {
+      href: "/accounting/reports/cash-flow",
+      label: tNav("cashFlow"),
+      icon: ArrowLeftRight,
+    },
+    {
+      href: "/accounting/reports/financial-comparison",
+      label: tNav("financialComparison"),
+      icon: BarChart3,
+    },
+  ];
+
   function renderNavLinks(onNavigate?: () => void) {
     return (
       <>
@@ -159,14 +186,41 @@ export function DashboardShell({
             })}
           </div>
         </div>
+        <div className="mt-6 pt-4 border-t border-slate-200">
+          <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            {tNav("financialReportsSection")}
+          </p>
+          <div className="space-y-1">
+            {financialReportsNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-[#0f2744] text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
       </>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex print:hidden">
         <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-6">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0f2744] text-sm font-bold text-white">
             H
@@ -210,7 +264,7 @@ export function DashboardShell({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 print:hidden">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -236,7 +290,7 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 print:p-0">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
