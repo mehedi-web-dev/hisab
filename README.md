@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HISAB — Phase 1: Multi-Tenant SaaS Foundation
 
-## Getting Started
+HISAB is a production-oriented, multi-tenant SaaS Accounting & Financial Management Platform built with Next.js App Router, TypeScript (strict mode), Tailwind CSS, PostgreSQL, Prisma ORM, Auth.js, Zod, and `next-intl` (English & Bangla).
 
-First, run the development server:
+## Phase 1 Features
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Authentication & Security**: User registration, login, logout, JWT sessions via Auth.js, `bcryptjs` password hashing, rate-limited auth endpoints, same-origin CSRF checks, and strict Zod input validation.
+- **Atomic Onboarding**: New user registration runs inside a Prisma transaction creating a `User`, `Organization`, `OWNER` `Membership`, and default `FREE` `Subscription`.
+- **Multi-Tenant Isolation**: Centralized tenant context (`resolveTenantContext` & `requireOrganizationPermission`) verifies active membership on every organization operation and rejects cross-tenant access.
+- **Role-Based Access Control (RBAC)**: Organization roles (`OWNER`, `ADMIN`, `ACCOUNTANT`, `STAFF`, `VIEWER`) separated from platform-level `isSuperAdmin`.
+- **Subscription Foundation**: `SubscriptionPlan`, `Subscription`, `FeatureLimit`, and `BillingProviderAdapter` abstraction for future payment gateways.
+- **Bilingual Localization**: Full English (`en`) and Bangla (`bn`) support with persistent language preference, Bangla typography (`Noto Sans Bengali`), and locale-aware dates.
+
+## Project Structure
+
+```text
+prisma/
+├── schema.prisma          # Multi-tenant PostgreSQL schema
+└── seed.ts                # Idempotent subscription plan & limit seeder
+src/
+├── app/
+│   ├── [locale]/          # Localized routes (en, bn)
+│   │   ├── (auth)/        # Login & Registration
+│   │   └── (dashboard)/   # Dashboard, Organizations, Members, Subscription, Settings, Admin
+│   └── api/               # REST & Auth.js route handlers
+├── components/            # UI primitives, layout shell, shared switchers
+├── i18n/                  # next-intl routing, request config, navigation
+├── lib/                   # Auth, DB client, permissions, security, validation
+├── modules/               # Business logic (auth, organizations, memberships, subscriptions, users)
+└── types/                 # TypeScript module augmentations
+messages/
+├── en.json                # English translations
+└── bn.json                # Bangla translations
+tests/                     # Vitest unit & module tests
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Setup & Local Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+2. **Configure environment variables**:
+   Copy `.env.example` to `.env` and set `DATABASE_URL` and `AUTH_SECRET`.
 
-## Learn More
+3. **Run Prisma migrations & seed plans**:
+   ```bash
+   npx prisma migrate dev --name init
+   npm run db:seed
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+4. **Start the development server**:
+   ```bash
+   npm run dev
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Verification Commands
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```

@@ -1,0 +1,179 @@
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import {
+  Building2,
+  CreditCard,
+  LayoutDashboard,
+  Menu,
+  Settings,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
+import { Link, usePathname } from "@/i18n/navigation";
+import { LanguageSwitcher } from "@/components/shared/language-switcher";
+import {
+  OrganizationSwitcher,
+  type SwitcherOrganization,
+} from "@/components/shared/organization-switcher";
+import { UserMenu } from "@/components/shared/user-menu";
+
+interface DashboardShellProps {
+  children: React.ReactNode;
+  user: {
+    name: string | null;
+    email: string;
+    isSuperAdmin: boolean;
+  };
+  activeOrganizationId: string;
+  activeRole: string;
+  organizations: SwitcherOrganization[];
+}
+
+export function DashboardShell({
+  children,
+  user,
+  activeOrganizationId,
+  activeRole,
+  organizations,
+}: DashboardShellProps) {
+  const tBrand = useTranslations("brand");
+  const tNav = useTranslations("nav");
+  const pathname = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navItems = [
+    { href: "/dashboard", label: tNav("overview"), icon: LayoutDashboard },
+    { href: "/organizations", label: tNav("organizations"), icon: Building2 },
+    { href: "/members", label: tNav("members"), icon: Users },
+    { href: "/subscription", label: tNav("subscription"), icon: CreditCard },
+    { href: "/settings", label: tNav("settings"), icon: Settings },
+  ];
+
+  if (user.isSuperAdmin) {
+    navItems.push({
+      href: "/admin",
+      label: tNav("admin"),
+      icon: ShieldCheck,
+    });
+  }
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
+        <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-6">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0f2744] text-sm font-bold text-white">
+            H
+          </div>
+          <span className="text-lg font-bold tracking-tight text-[#0f2744]">
+            {tBrand("name")}
+          </span>
+        </div>
+
+        <nav className="flex-1 space-y-1 p-4" aria-label="Sidebar">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? "bg-[#0f2744] text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Mobile Sidebar Overlay */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-64 flex-col bg-white shadow-xl">
+            <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
+              <span className="text-lg font-bold text-[#0f2744]">
+                {tBrand("name")}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <nav className="flex-1 space-y-1 p-4">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive =
+                  pathname === item.href || pathname.startsWith(`${item.href}/`);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                      isActive
+                        ? "bg-[#0f2744] text-white"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <OrganizationSwitcher
+              organizations={organizations}
+              activeOrganizationId={activeOrganizationId}
+            />
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <LanguageSwitcher persistToAccount />
+            <UserMenu
+              name={user.name}
+              email={user.email}
+              role={activeRole}
+            />
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          <div className="mx-auto max-w-6xl">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+}
