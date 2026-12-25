@@ -3,10 +3,16 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
+  BookOpen,
   Building2,
+  CalendarRange,
   CreditCard,
+  FileSpreadsheet,
+  FolderTree,
+  Landmark,
   LayoutDashboard,
   Menu,
+  Scale,
   Settings,
   ShieldCheck,
   Users,
@@ -44,7 +50,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const navItems = [
+  const primaryNavItems = [
     { href: "/dashboard", label: tNav("overview"), icon: LayoutDashboard },
     { href: "/organizations", label: tNav("organizations"), icon: Building2 },
     { href: "/members", label: tNav("members"), icon: Users },
@@ -53,11 +59,108 @@ export function DashboardShell({
   ];
 
   if (user.isSuperAdmin) {
-    navItems.push({
+    primaryNavItems.push({
       href: "/admin",
       label: tNav("admin"),
       icon: ShieldCheck,
     });
+  }
+
+  const accountingNavItems = [
+    {
+      href: "/accounting",
+      label: tNav("accountingOverview"),
+      icon: Landmark,
+      exact: true,
+    },
+    {
+      href: "/accounting/accounts",
+      label: tNav("chartOfAccounts"),
+      icon: FolderTree,
+      exact: false,
+    },
+    {
+      href: "/accounting/journal-entries",
+      label: tNav("journalEntries"),
+      icon: FileSpreadsheet,
+      exact: false,
+    },
+    {
+      href: "/accounting/fiscal-periods",
+      label: tNav("fiscalPeriods"),
+      icon: CalendarRange,
+      exact: false,
+    },
+    {
+      href: "/accounting/general-ledger",
+      label: tNav("generalLedger"),
+      icon: BookOpen,
+      exact: false,
+    },
+    {
+      href: "/accounting/trial-balance",
+      label: tNav("trialBalance"),
+      icon: Scale,
+      exact: false,
+    },
+  ];
+
+  function renderNavLinks(onNavigate?: () => void) {
+    return (
+      <>
+        <div className="space-y-1">
+          {primaryNavItems.map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onNavigate}
+                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? "bg-[#0f2744] text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+
+        <div className="mt-6 pt-4 border-t border-slate-200">
+          <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            {tNav("accountingSection")}
+          </p>
+          <div className="space-y-1">
+            {accountingNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.exact
+                ? pathname === item.href
+                : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-[#0f2744] text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
   }
 
   return (
@@ -73,26 +176,8 @@ export function DashboardShell({
           </span>
         </div>
 
-        <nav className="flex-1 space-y-1 p-4" aria-label="Sidebar">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                  isActive
-                    ? "bg-[#0f2744] text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto p-4" aria-label="Sidebar">
+          {renderNavLinks()}
         </nav>
       </aside>
 
@@ -116,27 +201,8 @@ export function DashboardShell({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 space-y-1 p-4">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  pathname === item.href || pathname.startsWith(`${item.href}/`);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                      isActive
-                        ? "bg-[#0f2744] text-white"
-                        : "text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
+            <nav className="flex-1 overflow-y-auto p-4">
+              {renderNavLinks(() => setMobileMenuOpen(false))}
             </nav>
           </aside>
         </div>

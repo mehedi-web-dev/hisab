@@ -47,7 +47,10 @@ export default auth((req) => {
   );
   const isProtectedRoute =
     pathWithoutLocale.startsWith("/dashboard") ||
+    pathWithoutLocale.startsWith("/accounting") ||
     pathWithoutLocale.startsWith("/organizations") ||
+    pathWithoutLocale.startsWith("/members") ||
+    pathWithoutLocale.startsWith("/subscription") ||
     pathWithoutLocale.startsWith("/settings") ||
     pathWithoutLocale.startsWith("/admin");
 
