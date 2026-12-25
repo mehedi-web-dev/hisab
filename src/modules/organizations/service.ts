@@ -16,6 +16,7 @@ import {
   type UpdateOrganizationInput,
 } from "@/lib/validation/organization";
 import { initializeFreeSubscription } from "@/modules/subscriptions/service";
+import { initializeOrganizationChartOfAccounts } from "@/modules/accounting/chart-of-accounts";
 import { generateUniqueOrganizationSlug } from "./slug";
 import { requireOrganizationPermission, resolveTenantContext } from "./tenant";
 
@@ -130,6 +131,13 @@ export async function createOrganizationForUser(
 
     const subscription = await initializeFreeSubscription(
       organization._id,
+      session
+    );
+
+    await initializeOrganizationChartOfAccounts(
+      organization._id,
+      organization.currency,
+      organization.fiscalYearStartMonth,
       session
     );
 

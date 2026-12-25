@@ -9,6 +9,7 @@ import { hashPassword } from "@/lib/security/password";
 import { registerSchema, type RegisterInput } from "@/lib/validation/auth";
 import { generateUniqueOrganizationSlug } from "@/modules/organizations/slug";
 import { initializeFreeSubscription } from "@/modules/subscriptions/service";
+import { initializeOrganizationChartOfAccounts } from "@/modules/accounting/chart-of-accounts";
 
 export interface RegistrationResult {
   user: {
@@ -99,6 +100,12 @@ export async function registerUserWithOrganization(
     );
 
     await initializeFreeSubscription(organization._id, session);
+    await initializeOrganizationChartOfAccounts(
+      organization._id,
+      organization.currency,
+      organization.fiscalYearStartMonth,
+      session
+    );
 
     await AuditLogModel.create(
       [

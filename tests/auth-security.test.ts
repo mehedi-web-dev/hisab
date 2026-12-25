@@ -51,6 +51,9 @@ vi.mock("@/lib/db/models/subscription.model", () => ({
 vi.mock("@/lib/db/models/audit-log.model", () => ({
   AuditLogModel: mockAuditLogModel,
 }));
+vi.mock("@/modules/accounting/chart-of-accounts", () => ({
+  initializeOrganizationChartOfAccounts: vi.fn(async () => undefined),
+}));
 
 function chainLean(value: unknown) {
   return {

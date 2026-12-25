@@ -8,6 +8,8 @@ export interface IAccount {
   code: string;
   name: string;
   type: AccountType;
+  category: string;
+  subcategory: string | null;
   parentAccountId: string | null;
   currency: string;
   isSystem: boolean;
@@ -28,6 +30,8 @@ const AccountSchema = new Schema<IAccount>(
       enum: Object.values(AccountType),
       required: true,
     },
+    category: { type: String, required: true, trim: true, default: "GENERAL" },
+    subcategory: { type: String, default: null, trim: true },
     parentAccountId: { type: String, default: null },
     currency: { type: String, required: true, uppercase: true },
     isSystem: { type: Boolean, default: false },
@@ -42,6 +46,7 @@ const AccountSchema = new Schema<IAccount>(
 
 AccountSchema.index({ organizationId: 1, code: 1 }, { unique: true });
 AccountSchema.index({ organizationId: 1, type: 1, isActive: 1 });
+AccountSchema.index({ organizationId: 1, parentAccountId: 1 });
 
 export const AccountModel: Model<IAccount> =
   mongoose.models.Account ??

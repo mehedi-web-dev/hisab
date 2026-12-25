@@ -60,6 +60,14 @@ export const JournalEntryStatus = {
 export type JournalEntryStatus =
   (typeof JournalEntryStatus)[keyof typeof JournalEntryStatus];
 
+export const JournalEntryType = {
+  STANDARD: "STANDARD",
+  OPENING_BALANCE: "OPENING_BALANCE",
+  REVERSAL: "REVERSAL",
+} as const;
+export type JournalEntryType =
+  (typeof JournalEntryType)[keyof typeof JournalEntryType];
+
 export const FiscalPeriodStatus = {
   OPEN: "OPEN",
   CLOSED: "CLOSED",
@@ -67,6 +75,8 @@ export const FiscalPeriodStatus = {
 } as const;
 export type FiscalPeriodStatus =
   (typeof FiscalPeriodStatus)[keyof typeof FiscalPeriodStatus];
+
+const DEFAULT_SCALE = 4;
 
 /**
  * Converts a numeric string or number to MongoDB Decimal128.
@@ -81,37 +91,78 @@ export function toDecimal128(
 }
 
 /**
- * Formats a MongoDB Decimal128 (or string/number) into a fixed-2-decimal string.
+ * Parses a decimal string or Decimal128 into integer minor units (10^scale)
+ * without using JavaScript floating-point arithmetic.
+ */
+export function parseDecimalToMinorUnits(
+  value: string | mongoose.Types.Decimal128,
+  scale = DEFAULT_SCALE
+): bigint {
+  const raw = value.toString().trim();
+  if (!raw) return BigInt(0);
+  const negative = raw.startsWith("-");
+  const unsigned = negative ? raw.slice(1) : raw;
+  const [wholePart = "0", fracPart = ""] = unsigned.split(".");
+  const cleanWhole = wholePart.replace(/[^0-9]/g, "") || "0";
+  const cleanFrac = fracPart.replace(/[^0-9]/g, "");
+  const paddedFrac = cleanFrac.padEnd(scale, "0").slice(0, scale);
+  const factor = BigInt(10) ** BigInt(scale);
+  const combined = BigInt(cleanWhole) * factor + BigInt(paddedFrac || "0");
+  return negative ? -combined : combined;
+}
+
+/**
+ * Converts integer minor units (scale 4) to a fixed decimal string (default 2 decimals)
+ * without floating-point arithmetic.
+ */
+export function minorUnitsToFixed(
+  units: bigint,
+  decimals = 2,
+  scale = DEFAULT_SCALE
+): string {
+  const negative = units < BigInt(0);
+  const abs = negative ? -units : units;
+  const factor = BigInt(10) ** BigInt(scale);
+  const whole = abs / factor;
+  const frac = (abs % factor).toString().padStart(scale, "0");
+
+  if (decimals <= 0) {
+    return `${negative ? "-" : ""}${whole.toString()}`;
+  }
+
+  const displayFrac =
+    decimals <= scale
+      ? frac.slice(0, decimals)
+      : frac.padEnd(decimals, "0");
+
+  return `${negative ? "-" : ""}${whole.toString()}.${displayFrac}`;
+}
+
+/**
+ * Converts integer minor units (scale 4) into a MongoDB Decimal128.
+ */
+export function minorUnitsToDecimal128(
+  units: bigint,
+  scale = DEFAULT_SCALE
+): mongoose.Types.Decimal128 {
+  return mongoose.Types.Decimal128.fromString(
+    minorUnitsToFixed(units, scale, scale)
+  );
+}
+
+/**
+ * Formats a MongoDB Decimal128 (or string/number) into a fixed-decimal string
+ * using exact BigInt minor-unit math.
  */
 export function decimal128ToFixed(
   value: mongoose.Types.Decimal128 | string | number | null | undefined,
   decimals = 2
 ): string {
   if (value === null || value === undefined) {
-    return (0).toFixed(decimals);
+    return minorUnitsToFixed(BigInt(0), decimals);
   }
-  const str = value.toString();
-  const num = Number.parseFloat(str);
-  if (Number.isNaN(num)) {
-    return (0).toFixed(decimals);
-  }
-  return num.toFixed(decimals);
-}
-
-/**
- * Parses a decimal string into integer minor units (4 decimal places) to avoid floating-point drift.
- */
-export function parseDecimalToMinorUnits(
-  value: string | mongoose.Types.Decimal128,
-  scale = 4
-): bigint {
-  const raw = value.toString().trim();
-  const negative = raw.startsWith("-");
-  const unsigned = negative ? raw.slice(1) : raw;
-  const [wholePart = "0", fracPart = ""] = unsigned.split(".");
-  const paddedFrac = fracPart.padEnd(scale, "0").slice(0, scale);
-  const combined = BigInt(wholePart || "0") * BigInt(10 ** scale) + BigInt(paddedFrac || "0");
-  return negative ? -combined : combined;
+  const units = parseDecimalToMinorUnits(String(value));
+  return minorUnitsToFixed(units, decimals);
 }
 
 /**
