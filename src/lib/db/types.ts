@@ -86,6 +86,29 @@ export const CashFlowCategory = {
 export type CashFlowCategory =
   (typeof CashFlowCategory)[keyof typeof CashFlowCategory];
 
+export const ProductType = {
+  PRODUCT: "PRODUCT",
+  SERVICE: "SERVICE",
+} as const;
+export type ProductType = (typeof ProductType)[keyof typeof ProductType];
+
+export const StockMovementType = {
+  OPENING_STOCK: "OPENING_STOCK",
+  PURCHASE_RECEIPT: "PURCHASE_RECEIPT",
+  SALES_ISSUE: "SALES_ISSUE",
+  ADJUSTMENT: "ADJUSTMENT",
+  TRANSFER: "TRANSFER",
+} as const;
+export type StockMovementType =
+  (typeof StockMovementType)[keyof typeof StockMovementType];
+
+export const InventoryValuationMethod = {
+  FIFO: "FIFO",
+  WEIGHTED_AVERAGE: "WEIGHTED_AVERAGE",
+} as const;
+export type InventoryValuationMethod =
+  (typeof InventoryValuationMethod)[keyof typeof InventoryValuationMethod];
+
 const DEFAULT_SCALE = 4;
 
 /**
