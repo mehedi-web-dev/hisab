@@ -19,7 +19,6 @@ import {
   IdCard,
   LayoutGrid,
   LogOut,
-  Moon,
   Settings,
   ShieldCheck,
   Users,
@@ -91,13 +90,7 @@ export function MobileSettingsHub({
         <h1 className="text-lg font-semibold text-slate-900">
           {tNav("settings")}
         </h1>
-        <span
-          aria-label={t("themeLight")}
-          title={t("themeLight")}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-800"
-        >
-          <Moon className="h-5 w-5 fill-slate-800 text-slate-800" />
-        </span>
+        <span className="w-9" aria-hidden="true" />
       </div>
 
       {/* Desktop Title */}

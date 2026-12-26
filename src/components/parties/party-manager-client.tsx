@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   Eye,
   FileText,
   MoreVertical,
@@ -96,7 +98,6 @@ function normalizePartyRecord(raw: Record<string, unknown>, partyType: PartyType
 export function PartyManagerClient({
   partyType,
   organizationId,
-  organizationName: _organizationName,
   defaultCurrency,
   canWrite,
   summaryTotals,
@@ -109,6 +110,7 @@ export function PartyManagerClient({
   const tCommon = useTranslations("accounting.common");
   const tRootCommon = useTranslations("common");
   const locale = useLocale();
+  const router = useRouter();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const isCustomer = partyType === "CUSTOMER";
@@ -292,6 +294,7 @@ export function PartyManagerClient({
       setShowForm(false);
       setFeedback(isEdit ? t("updatedSuccess") : t("createdSuccess"));
       await fetchList(page, search, statusFilter);
+      router.refresh();
     } catch {
       setError(tRootCommon("errorGeneric"));
     } finally {
@@ -371,7 +374,7 @@ export function PartyManagerClient({
 
       {/* Customers / Vendors Switcher */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="inline-grid w-full max-w-xs grid-cols-2 rounded-2xl border border-slate-100 bg-white p-1 shadow-2xs">
+        <div className="grid w-full grid-cols-2 rounded-2xl border border-slate-100 bg-white p-1 shadow-2xs sm:max-w-xs">
           <Link
             href="/contacts/customers"
             className={`flex min-h-[36px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
@@ -423,19 +426,22 @@ export function PartyManagerClient({
           />
         </div>
 
-        <select
-          aria-label={tCommon("status")}
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            setPage(1);
-          }}
-          className="h-11 rounded-full border border-slate-100 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-2xs focus:outline-none"
-        >
-          <option value="ALL">{t("allStatuses")}</option>
-          <option value="ACTIVE">{t("active")}</option>
-          <option value="INACTIVE">{t("inactive")}</option>
-        </select>
+        <div className="relative flex h-11 shrink-0 items-center rounded-full border border-slate-100 bg-white shadow-2xs">
+          <select
+            aria-label={tCommon("status")}
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="h-full appearance-none bg-transparent pr-8 pl-3.5 text-xs font-medium text-slate-700 focus:outline-none"
+          >
+            <option value="ALL">{t("allStatuses")}</option>
+            <option value="ACTIVE">{t("active")}</option>
+            <option value="INACTIVE">{t("inactive")}</option>
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 h-3.5 w-3.5 text-slate-400" />
+        </div>
       </div>
 
       {feedback && (

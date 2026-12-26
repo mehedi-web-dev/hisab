@@ -214,18 +214,18 @@ export function MobileHomeDashboard({
             <X className="h-3 w-3" />
           </button>
 
-          <div className="grid grid-cols-2 divide-x divide-slate-200 pr-5 text-center">
-            <div className="px-2">
+          <div className="grid grid-cols-2 divide-x divide-slate-200 pr-6 text-center">
+            <div className="flex flex-col justify-between px-1.5">
               <div className="flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600">
                 {incomeComp.direction === "up" ? (
-                  <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
+                  <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                 ) : (
-                  <TrendingDown className="h-3.5 w-3.5 text-red-500" />
+                  <TrendingDown className="h-3.5 w-3.5 shrink-0 text-red-500" />
                 )}
-                <span>{t("incomeVsLastMonth")}</span>
+                <span className="truncate">{t("incomeVsLastMonth")}</span>
               </div>
               <p
-                className={`mt-0.5 text-sm font-bold ${
+                className={`mt-1 text-sm font-bold ${
                   incomeComp.direction === "down"
                     ? "text-red-500"
                     : "text-emerald-600"
@@ -239,17 +239,17 @@ export function MobileHomeDashboard({
               </p>
             </div>
 
-            <div className="px-2">
+            <div className="flex flex-col justify-between px-1.5">
               <div className="flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600">
                 {expenseComp.direction === "up" ? (
-                  <TrendingUp className="h-3.5 w-3.5 text-red-500" />
+                  <TrendingUp className="h-3.5 w-3.5 shrink-0 text-red-500" />
                 ) : (
-                  <TrendingDown className="h-3.5 w-3.5 text-emerald-600" />
+                  <TrendingDown className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                 )}
-                <span>{t("expenseVsLastMonth")}</span>
+                <span className="truncate">{t("expenseVsLastMonth")}</span>
               </div>
               <p
-                className={`mt-0.5 text-sm font-bold ${
+                className={`mt-1 text-sm font-bold ${
                   expenseComp.direction === "up"
                     ? "text-red-500"
                     : "text-emerald-600"
@@ -338,46 +338,50 @@ export function MobileHomeDashboard({
       </div>
 
       {/* Category Filter Pills + Blue 3-Dot Action */}
-      <div className="flex items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto rounded-2xl border border-slate-100 bg-white px-2.5 py-2 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("ALL")}
-            aria-label={t("allCategories")}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
-              selectedCategory === "ALL"
-                ? "border-[#1a73e8] bg-[#eef4ff] text-[#1a73e8]"
-                : "border-slate-200 bg-white text-slate-500"
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" />
-          </button>
-          {categories.map((cat) => (
+      {categories.length > 0 && (
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto rounded-2xl border border-slate-100 bg-white px-2.5 py-2 shadow-2xs">
             <button
-              key={cat.id}
               type="button"
-              onClick={() =>
-                setSelectedCategory((prev) => (prev === cat.id ? "ALL" : cat.id))
-              }
-              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                selectedCategory === cat.id
-                  ? "bg-[#1a73e8] text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              onClick={() => setSelectedCategory("ALL")}
+              aria-label={t("allCategories")}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                selectedCategory === "ALL"
+                  ? "border-[#1a73e8] bg-[#eef4ff] text-[#1a73e8]"
+                  : "border-slate-200 bg-white text-slate-500"
               }`}
             >
-              {cat.name} {cat.count}
+              <Search className="h-3.5 w-3.5" />
             </button>
-          ))}
-        </div>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() =>
+                  setSelectedCategory((prev) =>
+                    prev === cat.id ? "ALL" : cat.id
+                  )
+                }
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                  selectedCategory === cat.id
+                    ? "bg-[#1a73e8] text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                {cat.name} {cat.count}
+              </button>
+            ))}
+          </div>
 
-        <Link
-          href="/accounting/accounts"
-          aria-label={t("viewAllEntries")}
-          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1a73e8] text-white shadow-2xs hover:bg-blue-700"
-        >
-          <MoreVertical className="h-4 w-4" />
-        </Link>
-      </div>
+          <Link
+            href="/accounting/accounts"
+            aria-label={t("viewAllEntries")}
+            className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1a73e8] text-white shadow-2xs hover:bg-blue-700"
+          >
+            <MoreVertical className="h-4 w-4" />
+          </Link>
+        </div>
+      )}
 
       {/* Search Input */}
       <div className="relative rounded-2xl border border-slate-100 bg-white shadow-2xs">

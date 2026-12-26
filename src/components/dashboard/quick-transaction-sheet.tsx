@@ -191,7 +191,7 @@ export function QuickTransactionSheet({
         className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
         onClick={onClose}
       />
-      <div className="relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-8 shadow-2xl sm:rounded-3xl sm:p-6">
+      <div className="relative z-10 max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-10 shadow-2xl sm:rounded-3xl sm:p-6">
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
 
         <div className="mb-4 flex items-center justify-between">
