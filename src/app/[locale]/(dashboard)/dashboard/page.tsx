@@ -1,72 +1,67 @@
-import { getTranslations } from "next-intl/server";
-import {
-  Building2,
-  Calendar,
-  CreditCard,
-  Landmark,
-  Receipt,
-  Store,
-  UserCheck,
-  Users,
-  Wallet,
-} from "lucide-react";
-import { Link } from "@/i18n/navigation";
 import { requireSessionUser } from "@/lib/auth/session";
 import { connectToDatabase } from "@/lib/db/mongodb";
-import { MembershipModel } from "@/lib/db/models/membership.model";
+import { AccountModel } from "@/lib/db/models/accounting/account.model";
+import { JournalEntryModel } from "@/lib/db/models/accounting/journal-entry.model";
+import { JournalLineModel } from "@/lib/db/models/accounting/journal-line.model";
 import { CustomerModel } from "@/lib/db/models/parties/customer.model";
 import { VendorModel } from "@/lib/db/models/parties/vendor.model";
-import { minorUnitsToFixed, parseDecimalToMinorUnits } from "@/lib/db/types";
-import { formatLocaleAmount } from "@/lib/accounting/report-export";
+import {
+  AccountType,
+  JournalEntryStatus,
+  decimal128ToFixed,
+  minorUnitsToFixed,
+  parseDecimalToMinorUnits,
+} from "@/lib/db/types";
+import { hasPermission } from "@/lib/permissions/roles";
 import { resolveTenantContext } from "@/modules/organizations/tenant";
 import { getPartyOutstandingBalancesMap } from "@/modules/parties/subledger";
-import { getOrganizationSubscription } from "@/modules/subscriptions/service";
-import { Badge } from "@/components/ui/badge";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  MobileHomeDashboard,
+  type DashboardTransactionItem,
+} from "@/components/dashboard/mobile-home-dashboard";
 
-export default async function DashboardOverviewPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
-  const t = await getTranslations("dashboard");
-  const tCommon = await getTranslations("common");
-  const tRoles = await getTranslations("roles");
-
+export default async function DashboardOverviewPage() {
   const user = await requireSessionUser();
   const context = await resolveTenantContext(user.id);
+  const organizationId = context.organization.id;
 
   await connectToDatabase();
 
-  const [memberCount, subscription, customers, vendors] = await Promise.all([
-    MembershipModel.countDocuments({
-      organizationId: context.organization.id,
-      isActive: true,
-    }),
-    getOrganizationSubscription(context.organization.id),
-    CustomerModel.find({ organizationId: context.organization.id })
-      .select("_id isActive")
+  const [accounts, postedEntries, customers, vendors] = await Promise.all([
+    AccountModel.find({ organizationId, isActive: true })
+      .select("_id code name type category")
+      .sort({ code: 1 })
       .lean(),
-    VendorModel.find({ organizationId: context.organization.id })
-      .select("_id isActive")
+    JournalEntryModel.find({
+      organizationId,
+      status: JournalEntryStatus.POSTED,
+    })
+      .select("_id entryNumber entryDate description reference")
+      .sort({ entryDate: -1, createdAt: -1 })
+      .limit(200)
       .lean(),
+    CustomerModel.find({ organizationId }).select("_id").lean(),
+    VendorModel.find({ organizationId }).select("_id").lean(),
   ]);
+
+  const entryIds = postedEntries.map((e) => e._id);
+  const lines = entryIds.length
+    ? await JournalLineModel.find({
+        organizationId,
+        journalEntryId: { $in: entryIds },
+      })
+        .select("journalEntryId accountId debit credit")
+        .lean()
+    : [];
 
   const [customerBalances, vendorBalances] = await Promise.all([
     getPartyOutstandingBalancesMap(
-      context.organization.id,
+      organizationId,
       "CUSTOMER",
       customers.map((c) => c._id)
     ),
     getPartyOutstandingBalancesMap(
-      context.organization.id,
+      organizationId,
       "VENDOR",
       vendors.map((v) => v._id)
     ),
@@ -82,263 +77,178 @@ export default async function DashboardOverviewPage({
     totalPayablesUnits += parseDecimalToMinorUnits(val);
   }
 
-  const activeCustomerCount = customers.filter((c) => c.isActive).length;
-  const activeVendorCount = vendors.filter((v) => v.isActive).length;
-  const totalReceivables = minorUnitsToFixed(totalReceivablesUnits);
-  const totalPayables = minorUnitsToFixed(totalPayablesUnits);
+  const accountMap = new Map(
+    accounts.map((a) => [
+      a._id,
+      { id: a._id, code: a.code, name: a.name, type: a.type, category: a.category },
+    ])
+  );
 
-  const formattedCreatedDate = new Intl.DateTimeFormat(
-    locale === "bn" ? "bn-BD" : "en-US",
+  const linesByEntry = new Map<string, typeof lines>();
+  for (const line of lines) {
+    const arr = linesByEntry.get(line.journalEntryId) ?? [];
+    arr.push(line);
+    linesByEntry.set(line.journalEntryId, arr);
+  }
+
+  const now = new Date();
+  const todayKey = now.toISOString().slice(0, 10);
+  const monthKey = now.toISOString().slice(0, 7);
+
+  let cashUnits = BigInt(0);
+  let todayIncome = BigInt(0);
+  let todayExpense = BigInt(0);
+  let monthlyIncome = BigInt(0);
+  let monthlyExpense = BigInt(0);
+  let totalIncome = BigInt(0);
+  let totalExpense = BigInt(0);
+
+  // Sum cash/bank asset accounts across all posted lines
+  const allPostedLines = await JournalLineModel.aggregate<{
+    _id: string;
+    debitSum: string | number | null;
+    creditSum: string | number | null;
+  }>([
+    { $match: { organizationId } },
     {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
+      $lookup: {
+        from: "journal_entries",
+        localField: "journalEntryId",
+        foreignField: "_id",
+        as: "entry",
+      },
+    },
+    { $unwind: "$entry" },
+    { $match: { "entry.status": JournalEntryStatus.POSTED } },
+    {
+      $group: {
+        _id: "$accountId",
+        debitSum: { $sum: "$debit" },
+        creditSum: { $sum: "$credit" },
+      },
+    },
+  ]);
+
+  for (const row of allPostedLines) {
+    const acc = accountMap.get(row._id);
+    if (!acc || acc.type !== AccountType.ASSET) continue;
+    const isCashLike =
+      acc.category?.toUpperCase().includes("CASH") ||
+      acc.category?.toUpperCase().includes("BANK") ||
+      acc.name.toLowerCase().includes("cash") ||
+      acc.name.toLowerCase().includes("bank");
+    if (isCashLike) {
+      const dr = parseDecimalToMinorUnits(decimal128ToFixed(row.debitSum));
+      const cr = parseDecimalToMinorUnits(decimal128ToFixed(row.creditSum));
+      cashUnits += dr - cr;
     }
-  ).format(context.organization.createdAt);
+  }
 
-  const placeholderCards = [
-    {
-      title: t("placeholderCashTitle"),
-      description: t("placeholderCashDesc"),
-      icon: Landmark,
-    },
-    {
-      title: t("placeholderReceivablesTitle"),
-      description: t("placeholderReceivablesDesc"),
-      icon: Receipt,
-    },
-    {
-      title: t("placeholderPayablesTitle"),
-      description: t("placeholderPayablesDesc"),
-      icon: Wallet,
-    },
-  ];
+  const transactions: DashboardTransactionItem[] = [];
+
+  for (const entry of postedEntries) {
+    const entryLines = linesByEntry.get(entry._id) ?? [];
+    const entryIso = entry.entryDate.toISOString();
+    const dayKey = entryIso.slice(0, 10);
+    const mKey = entryIso.slice(0, 7);
+
+    let revNet = BigInt(0);
+    let expNet = BigInt(0);
+    let totalDr = BigInt(0);
+    let primaryRevAcc: { id: string; name: string } | null = null;
+    let primaryExpAcc: { id: string; name: string } | null = null;
+    let fallbackAcc: { id: string; name: string } | null = null;
+
+    for (const line of entryLines) {
+      const acc = accountMap.get(line.accountId);
+      const dr = parseDecimalToMinorUnits(decimal128ToFixed(line.debit));
+      const cr = parseDecimalToMinorUnits(decimal128ToFixed(line.credit));
+      totalDr += dr;
+
+      if (acc) {
+        if (!fallbackAcc) fallbackAcc = { id: acc.id, name: acc.name };
+        if (acc.type === AccountType.REVENUE) {
+          revNet += cr - dr;
+          if (!primaryRevAcc) primaryRevAcc = { id: acc.id, name: acc.name };
+        } else if (acc.type === AccountType.EXPENSE) {
+          expNet += dr - cr;
+          if (!primaryExpAcc) primaryExpAcc = { id: acc.id, name: acc.name };
+        }
+      }
+    }
+
+    if (revNet > BigInt(0)) {
+      totalIncome += revNet;
+      if (mKey === monthKey) monthlyIncome += revNet;
+      if (dayKey === todayKey) todayIncome += revNet;
+    }
+    if (expNet > BigInt(0)) {
+      totalExpense += expNet;
+      if (mKey === monthKey) monthlyExpense += expNet;
+      if (dayKey === todayKey) todayExpense += expNet;
+    }
+
+    const kind: DashboardTransactionItem["kind"] =
+      revNet > BigInt(0) && revNet >= expNet
+        ? "INCOME"
+        : expNet > BigInt(0)
+          ? "EXPENSE"
+          : "OTHER";
+
+    const chosenAcc =
+      kind === "INCOME"
+        ? primaryRevAcc ?? fallbackAcc
+        : kind === "EXPENSE"
+          ? primaryExpAcc ?? fallbackAcc
+          : fallbackAcc;
+
+    const amountUnits =
+      kind === "INCOME" ? revNet : kind === "EXPENSE" ? expNet : totalDr;
+
+    transactions.push({
+      id: entry._id,
+      entryNumber: entry.entryNumber,
+      entryDate: entryIso,
+      description: entry.description,
+      reference: entry.reference ?? null,
+      kind,
+      amount: minorUnitsToFixed(amountUnits),
+      categoryId: chosenAcc?.id ?? null,
+      categoryName: chosenAcc?.name ?? entry.entryNumber,
+    });
+  }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#0f2744]">
-          {t("title")}
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {t("welcome", { name: user.name ?? user.email })}
-        </p>
-      </div>
-
-      {/* Real Tenant & Subscription Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              {t("activeOrgLabel")}
-            </CardTitle>
-            <Building2 className="h-4 w-4 text-[#0f2744]" />
-          </CardHeader>
-          <CardContent>
-            <div className="truncate text-lg font-semibold text-slate-900">
-              {context.organization.name}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {context.organization.currency} · {context.organization.slug}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              {t("yourRole")}
-            </CardTitle>
-            <Users className="h-4 w-4 text-[#0f2744]" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-lg font-semibold text-slate-900">
-              {tRoles(context.role)}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {memberCount} {t("memberCount")}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              {t("currentPlan")}
-            </CardTitle>
-            <CreditCard className="h-4 w-4 text-[#0f2744]" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-semibold text-slate-900">
-                {subscription.plan.name}
-              </span>
-              <Badge variant="success">{subscription.status}</Badge>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {subscription.plan.code}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-              {t("createdOn")}
-            </CardTitle>
-            <Calendar className="h-4 w-4 text-[#0f2744]" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-lg font-semibold text-slate-900">
-              {formattedCreatedDate}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {t("fiscalYearStart")}: {context.organization.fiscalYearStartMonth}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Business Contacts Summary */}
-      <div className="space-y-4">
-        <h2 className="text-lg font-semibold text-[#0f2744]">
-          {t("contactsSummaryTitle")}
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                {t("totalCustomers")}
-              </CardTitle>
-              <UserCheck className="h-4 w-4 text-[#0f2744]" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-slate-900">
-                {customers.length}
-              </div>
-              <p className="mt-1 text-xs text-slate-500">
-                {t("activeCustomers", { count: activeCustomerCount })}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                {t("totalReceivables")}
-              </CardTitle>
-              <Receipt className="h-4 w-4 text-[#0f2744]" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-bold text-slate-900 tabular-nums">
-                {context.organization.currency}{" "}
-                {formatLocaleAmount(totalReceivables, locale)}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                {t("totalVendors")}
-              </CardTitle>
-              <Store className="h-4 w-4 text-[#0f2744]" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-slate-900">
-                {vendors.length}
-              </div>
-              <p className="mt-1 text-xs text-slate-500">
-                {t("activeVendors", { count: activeVendorCount })}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                {t("totalPayables")}
-              </CardTitle>
-              <Wallet className="h-4 w-4 text-[#0f2744]" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-bold text-slate-900 tabular-nums">
-                {context.organization.currency}{" "}
-                {formatLocaleAmount(totalPayables, locale)}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-
-      {/* Quick Foundation Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("quickActionsTitle")}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-3">
-          <Link
-            href="/organizations"
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {t("createOrg")}
-          </Link>
-          <Link
-            href="/members"
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {t("manageMembers")}
-          </Link>
-          <Link
-            href="/subscription"
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {t("viewPlan")}
-          </Link>
-          <Link
-            href="/settings"
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {t("manageOrg")}
-          </Link>
-        </CardContent>
-      </Card>
-
-      {/* Clearly Labeled Phase 2 Placeholder Section */}
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-[#0f2744]">
-            {t("placeholderSectionTitle")}
-          </h2>
-          <p className="text-sm text-slate-500">{t("placeholderSectionDesc")}</p>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-3">
-          {placeholderCards.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Card
-                key={item.title}
-                className="border-dashed border-slate-300 bg-slate-50/60"
-              >
-                <CardHeader className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Icon className="h-5 w-5 text-slate-400" />
-                    <Badge variant="muted">{tCommon("placeholderBadge")}</Badge>
-                  </div>
-                  <CardTitle className="text-slate-700">{item.title}</CardTitle>
-                  <CardDescription>{item.description}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-xs text-slate-400">
-                    {tCommon("notAvailableYet")}
-                  </p>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+    <MobileHomeDashboard
+      organizationId={organizationId}
+      organizationName={context.organization.name}
+      currency={context.organization.currency}
+      cashBalance={minorUnitsToFixed(cashUnits)}
+      totalReceivables={minorUnitsToFixed(totalReceivablesUnits)}
+      totalPayables={minorUnitsToFixed(totalPayablesUnits)}
+      metricsByPeriod={{
+        today: {
+          income: minorUnitsToFixed(todayIncome),
+          expense: minorUnitsToFixed(todayExpense),
+        },
+        monthly: {
+          income: minorUnitsToFixed(monthlyIncome),
+          expense: minorUnitsToFixed(monthlyExpense),
+        },
+        total: {
+          income: minorUnitsToFixed(totalIncome),
+          expense: minorUnitsToFixed(totalExpense),
+        },
+      }}
+      transactions={transactions}
+      accounts={accounts.map((a) => ({
+        id: a._id,
+        code: a.code,
+        name: a.name,
+        type: a.type,
+      }))}
+      canCreateTransaction={hasPermission(context.role, "accounting:write")}
+      canApproveTransaction={hasPermission(context.role, "accounting:approve")}
+    />
   );
 }

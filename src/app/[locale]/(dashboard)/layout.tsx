@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireSessionUser } from "@/lib/auth/session";
 import { listUserOrganizations } from "@/modules/organizations/service";
 import { resolveTenantContext } from "@/modules/organizations/tenant";
+import { getOrganizationSubscription } from "@/modules/subscriptions/service";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 
 export default async function DashboardLayout({
@@ -27,7 +28,10 @@ export default async function DashboardLayout({
     redirect(`/${locale}/login`);
   }
 
-  const organizations = await listUserOrganizations(user.id);
+  const [organizations, subscription] = await Promise.all([
+    listUserOrganizations(user.id),
+    getOrganizationSubscription(tenantContext.organization.id),
+  ]);
 
   return (
     <DashboardShell
@@ -38,6 +42,7 @@ export default async function DashboardLayout({
       }}
       activeOrganizationId={tenantContext.organization.id}
       activeRole={tenantContext.role}
+      subscriptionPlanCode={subscription.plan.code}
       organizations={organizations.map((org) => ({
         id: org.id,
         name: org.name,

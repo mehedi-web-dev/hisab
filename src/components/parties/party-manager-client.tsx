@@ -88,6 +88,7 @@ export function PartyManagerClient({
   initialPagination,
 }: PartyManagerClientProps) {
   const t = useTranslations("parties");
+  const tNav = useTranslations("nav");
   const tCommon = useTranslations("accounting.common");
   const tRootCommon = useTranslations("common");
   const locale = useLocale();
@@ -314,7 +315,31 @@ export function PartyManagerClient({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Mobile-friendly Customers / Vendors Switcher */}
+      <div className="inline-grid w-full max-w-xs grid-cols-2 rounded-2xl border border-slate-200 bg-white p-1 shadow-2xs">
+        <Link
+          href="/contacts/customers"
+          className={`flex min-h-[38px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
+            isCustomer
+              ? "bg-blue-700 text-white"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tNav("customers")}
+        </Link>
+        <Link
+          href="/contacts/vendors"
+          className={`flex min-h-[38px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
+            !isCustomer
+              ? "bg-blue-700 text-white"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {tNav("vendors")}
+        </Link>
+      </div>
+
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#0f2744]">
@@ -597,8 +622,83 @@ export function PartyManagerClient({
               {t("noRecords")}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+            <>
+              {/* Mobile Contact Cards */}
+              <div className="divide-y divide-slate-100 md:hidden">
+                {items.map((item) => (
+                  <div key={item.id} className="space-y-2.5 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-xs font-bold text-blue-700">
+                          {item.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-sm font-semibold text-slate-900">
+                              {item.name}
+                            </p>
+                            <Badge variant={item.isActive ? "success" : "muted"}>
+                              {item.isActive ? t("active") : t("inactive")}
+                            </Badge>
+                          </div>
+                          <p className="truncate text-xs text-slate-500">
+                            {item.code}
+                            {item.phone ? ` · ${item.phone}` : ""}
+                            {item.companyName ? ` · ${item.companyName}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm font-bold tabular-nums text-blue-700">
+                          {item.currency}{" "}
+                          {formatLocaleAmount(item.outstandingBalance, locale)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        href={`${statementBasePath}/${item.id}/statement`}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        {t("viewStatement")}
+                      </Link>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setViewingItem(item)}
+                        aria-label={t("viewDetails")}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                      {canWrite && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditForm(item)}
+                            aria-label={tCommon("edit")}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleToggleActive(item)}
+                          >
+                            {item.isActive ? t("deactivate") : t("activate")}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-4 py-3">
@@ -686,7 +786,8 @@ export function PartyManagerClient({
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
 
           {pagination.totalPages > 1 && (
