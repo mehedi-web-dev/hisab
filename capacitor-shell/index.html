@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>HISAB — Accounting & Financial Management</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --navy: #0f172a;
+        --navy-soft: #1e293b;
+        --slate: #475569;
+        --border: #e2e8f0;
+        --bg: #f8fafc;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--navy);
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 28px 24px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+        text-align: center;
+      }
+      .logo {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 16px;
+        border-radius: 14px;
+        background: var(--navy);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 22px;
+        letter-spacing: 0.04em;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0 0 12px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--slate);
+      }
+      .bn {
+        font-size: 13px;
+        color: #64748b;
+      }
+      .btn {
+        margin-top: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        padding: 12px 16px;
+        border: none;
+        border-radius: 10px;
+        background: var(--navy);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn:active {
+        background: var(--navy-soft);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="logo">H</div>
+      <h1>HISAB</h1>
+      <p>
+        Connecting to your HISAB accounting workspace. Ensure your mobile device
+        has an active internet connection and a configured HTTPS server URL.
+      </p>
+      <p class="bn">
+        আপনার HISAB অ্যাকাউন্টিং ওয়ার্কস্পেসে সংযোগ করা হচ্ছে। অনুগ্রহ করে
+        ইন্টারনেট সংযোগ পরীক্ষা করুন।
+      </p>
+      <button class="btn" type="button" onclick="window.location.reload()">
+        Retry Connection / পুনরায় চেষ্টা করুন
+      </button>
+    </main>
+  </body>
+</html>

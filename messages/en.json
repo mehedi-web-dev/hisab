@@ -529,5 +529,10 @@
       "runningBalance": "Running Balance",
       "noTransactions": "No posted transactions in this date range."
     }
+  },
+  "mobile": {
+    "offlineBannerTitle": "You are offline",
+    "offlineBannerMessage": "Check your internet connection. Financial data will sync once reconnected.",
+    "retry": "Retry"
   }
 }

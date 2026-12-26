@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- HISAB Monogram H + Ledger Accent -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,30h10v19h22V30h10v48H65V58H43v20H33V30z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M43,51h22v5H43z" />
+</vector>

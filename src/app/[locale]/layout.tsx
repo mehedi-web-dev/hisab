@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getMessages, setRequestLocale } from "next-intl/server";
 import { SessionProvider } from "next-auth/react";
+import { CapacitorBridge } from "@/components/mobile/capacitor-bridge";
 import { routing } from "@/i18n/routing";
 
 export function generateStaticParams() {
@@ -29,6 +30,7 @@ export default async function LocaleLayout({
         <div lang={locale} className="min-h-screen">
           {children}
         </div>
+        <CapacitorBridge />
       </NextIntlClientProvider>
     </SessionProvider>
   );

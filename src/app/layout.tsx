@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
 
@@ -18,6 +18,13 @@ const notoBengali = Noto_Sans_Bengali({
 export const metadata: Metadata = {
   title: "HISAB — Accounting & Financial Management",
   description: "Multi-tenant SaaS Accounting & Financial Management Platform",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0f172a",
 };
 
 export default function RootLayout({
