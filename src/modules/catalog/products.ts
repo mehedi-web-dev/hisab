@@ -1,13 +1,7 @@
 import type { ClientSession } from "mongoose";
 import { connectToDatabase, runInTransaction } from "@/lib/db/mongodb";
 import { AccountModel } from "@/lib/db/models/accounting/account.model";
-import { JournalEntryModel } from "@/lib/db/models/accounting/journal-entry.model";
-import { JournalLineModel } from "@/lib/db/models/accounting/journal-line.model";
-import { OrganizationAccountingSettingsModel } from "@/lib/db/models/accounting/organization-accounting-settings.model";
-import {
-  InventoryLocationModel,
-  StockMovementModel,
-} from "@/lib/db/models/catalog/inventory-foundation.model";
+import { StockMovementModel } from "@/lib/db/models/catalog/inventory-foundation.model";
 import { ProductCategoryModel } from "@/lib/db/models/catalog/product-category.model";
 import { ProductModel, type IProduct } from "@/lib/db/models/catalog/product.model";
 import { UnitOfMeasurementModel } from "@/lib/db/models/catalog/unit.model";
@@ -15,23 +9,17 @@ import { VendorModel } from "@/lib/db/models/parties/vendor.model";
 import { AuditLogModel } from "@/lib/db/models/audit-log.model";
 import {
   AccountType,
-  InventoryValuationMethod,
-  JournalEntryStatus,
-  JournalEntryType,
   ProductType,
-  StockMovementType,
   decimal128ToFixed,
-  minorUnitsToDecimal128,
-  parseDecimalToMinorUnits,
   toDecimal128,
 } from "@/lib/db/types";
 import { AppError, ConflictError, NotFoundError } from "@/lib/security/errors";
 import {
   createProductSchema,
   listProductsQuerySchema,
+  updateProductAccountMappingsSchema,
   updateProductSchema,
 } from "@/lib/validation/catalog";
-import { resolveOpenFiscalPeriodForDate } from "@/modules/accounting/fiscal-periods";
 import { requireOrganizationPermission } from "@/modules/organizations/tenant";
 
 function escapeRegex(value: string): string {
@@ -224,10 +212,11 @@ export async function listProducts(
     filter.$or = [{ name: regex }, { sku: regex }];
   }
 
+  const sortDirection = query.sortOrder === "asc" ? 1 : -1;
   const skip = (query.page - 1) * query.limit;
   const [docs, total] = await Promise.all([
     ProductModel.find(filter)
-      .sort({ name: 1, createdAt: -1 })
+      .sort({ [query.sortBy]: sortDirection, _id: 1 })
       .skip(skip)
       .limit(query.limit)
       .lean(),
@@ -293,15 +282,6 @@ export async function createProduct(
       ? false
       : input.isInventoryTracked ?? true;
 
-  const openingQtyUnits = parseDecimalToMinorUnits(input.openingStockQuantity);
-  if (openingQtyUnits > BigInt(0) && !isInventoryTracked) {
-    throw new AppError(
-      "Opening stock can only be recorded for inventory-tracked products.",
-      400,
-      "NON_INVENTORY_OPENING_STOCK"
-    );
-  }
-
   await connectToDatabase();
 
   const duplicate = await ProductModel.findOne({
@@ -359,161 +339,6 @@ export async function createProduct(
       ],
       { session }
     );
-
-    // Atomic opening stock & GL Inventory Asset reconciliation
-    if (openingQtyUnits > BigInt(0)) {
-      const unitCostUnits = parseDecimalToMinorUnits(input.purchasePrice);
-      const totalCostUnits =
-        (openingQtyUnits * unitCostUnits) / BigInt(10000);
-      const movementDate = input.openingStockDate ?? new Date();
-
-      let location = await InventoryLocationModel.findOne({
-        organizationId: context.organization.id,
-        isDefault: true,
-      })
-        .session(session)
-        .lean();
-
-      if (!location) {
-        const [createdLoc] = await InventoryLocationModel.create(
-          [
-            {
-              organizationId: context.organization.id,
-              locationCode: "MAIN",
-              name: "Main Warehouse",
-              isDefault: true,
-              isActive: true,
-            },
-          ],
-          { session }
-        );
-        location = createdLoc.toObject();
-      }
-
-      let journalEntryId: string | null = null;
-      if (totalCostUnits > BigInt(0)) {
-        const fiscalPeriod = await resolveOpenFiscalPeriodForDate(
-          context.organization.id,
-          movementDate,
-          session
-        );
-
-        const [inventoryAccount, openingEquityAccount] = await Promise.all([
-          input.inventoryAssetAccountId
-            ? AccountModel.findOne({
-                _id: input.inventoryAssetAccountId,
-                organizationId: context.organization.id,
-                isActive: true,
-              })
-                .session(session)
-                .lean()
-            : AccountModel.findOne({
-                organizationId: context.organization.id,
-                isActive: true,
-                $or: [{ code: "1200" }, { subcategory: "INVENTORY" }],
-              })
-                .session(session)
-                .lean(),
-          AccountModel.findOne({
-            organizationId: context.organization.id,
-            isActive: true,
-            $or: [{ code: "3900" }, { subcategory: "OPENING_BALANCE" }],
-          })
-            .session(session)
-            .lean(),
-        ]);
-
-        if (!inventoryAccount || !openingEquityAccount) {
-          throw new NotFoundError(
-            "Inventory Asset (1200) or Opening Balance Equity (3900) account not found in organization."
-          );
-        }
-
-        const settings =
-          await OrganizationAccountingSettingsModel.findOneAndUpdate(
-            { organizationId: context.organization.id },
-            { $inc: { nextEntryNumber: 1 } },
-            { session, upsert: true, returnDocument: "before" }
-          ).lean();
-
-        const seq = settings?.nextEntryNumber ?? 1;
-        const prefix = settings?.entryNumberPrefix ?? "JE-";
-        const entryNumber = `${prefix}INV-OB-${String(seq).padStart(5, "0")}`;
-        const totalDecimal = minorUnitsToDecimal128(totalCostUnits);
-        const zeroDecimal = toDecimal128("0.0000");
-
-        const [entry] = await JournalEntryModel.create(
-          [
-            {
-              organizationId: context.organization.id,
-              entryNumber,
-              entryType: JournalEntryType.OPENING_BALANCE,
-              entryDate: movementDate,
-              fiscalPeriodId: fiscalPeriod._id,
-              description: `Opening Stock — ${product.sku} (${product.name})`,
-              reference: product.sku,
-              status: JournalEntryStatus.POSTED,
-              totalDebit: totalDecimal,
-              totalCredit: totalDecimal,
-              idempotencyKey: input.idempotencyKey ?? null,
-              postedAt: new Date(),
-              postedByUserId: userId,
-              createdByUserId: userId,
-            },
-          ],
-          { session }
-        );
-
-        await JournalLineModel.create(
-          [
-            {
-              organizationId: context.organization.id,
-              journalEntryId: entry._id,
-              accountId: inventoryAccount._id,
-              lineNumber: 1,
-              description: `Opening Stock: ${product.sku}`,
-              debit: totalDecimal,
-              credit: zeroDecimal,
-              currency,
-            },
-            {
-              organizationId: context.organization.id,
-              journalEntryId: entry._id,
-              accountId: openingEquityAccount._id,
-              lineNumber: 2,
-              description: `Opening Stock: ${product.sku}`,
-              debit: zeroDecimal,
-              credit: totalDecimal,
-              currency,
-            },
-          ],
-          { session, ordered: true }
-        );
-
-        journalEntryId = entry._id;
-      }
-
-      await StockMovementModel.create(
-        [
-          {
-            organizationId: context.organization.id,
-            productId: product._id,
-            locationId: location._id,
-            movementType: StockMovementType.OPENING_STOCK,
-            quantity: minorUnitsToDecimal128(openingQtyUnits),
-            unitCost: minorUnitsToDecimal128(unitCostUnits),
-            totalCost: minorUnitsToDecimal128(totalCostUnits),
-            valuationMethod: InventoryValuationMethod.WEIGHTED_AVERAGE,
-            journalEntryId,
-            referenceType: "Product",
-            referenceId: product._id,
-            movementDate,
-            createdByUserId: userId,
-          },
-        ],
-        { session }
-      );
-    }
 
     await AuditLogModel.create(
       [
@@ -645,4 +470,125 @@ export async function updateProduct(
   }
 
   return mapProduct(updated);
+}
+
+export async function updateProductAccountMappings(
+  userId: string,
+  organizationId: string,
+  productId: string,
+  rawInput: unknown
+) {
+  const context = await requireOrganizationPermission(
+    userId,
+    "accounting:write",
+    organizationId
+  );
+  const input = updateProductAccountMappingsSchema.parse(rawInput);
+
+  await connectToDatabase();
+
+  const existing = await ProductModel.findOne({
+    _id: productId,
+    organizationId: context.organization.id,
+  })
+    .select("_id")
+    .lean();
+
+  if (!existing) {
+    throw new NotFoundError("Product not found in this organization.");
+  }
+
+  await validateProductReferences(context.organization.id, input);
+
+  const updates: Record<string, unknown> = {};
+  if (input.inventoryAssetAccountId !== undefined) {
+    updates.inventoryAssetAccountId = input.inventoryAssetAccountId;
+  }
+  if (input.salesRevenueAccountId !== undefined) {
+    updates.salesRevenueAccountId = input.salesRevenueAccountId;
+  }
+  if (input.cogsAccountId !== undefined) {
+    updates.cogsAccountId = input.cogsAccountId;
+  }
+  if (input.purchaseExpenseAccountId !== undefined) {
+    updates.purchaseExpenseAccountId = input.purchaseExpenseAccountId;
+  }
+  if (input.salesTaxPayableAccountId !== undefined) {
+    updates.salesTaxPayableAccountId = input.salesTaxPayableAccountId;
+  }
+
+  const updated = await ProductModel.findOneAndUpdate(
+    { _id: productId, organizationId: context.organization.id },
+    { $set: updates },
+    { returnDocument: "after" }
+  ).lean();
+
+  await AuditLogModel.create({
+    organizationId: context.organization.id,
+    actorUserId: userId,
+    action: "product.account_mappings_updated",
+    entityType: "Product",
+    entityId: productId,
+    metadata: { updatedFields: Object.keys(updates) },
+  });
+
+  if (!updated) {
+    throw new NotFoundError("Product not found in this organization.");
+  }
+
+  return mapProduct(updated);
+}
+
+export async function deleteProduct(
+  userId: string,
+  organizationId: string,
+  productId: string
+) {
+  const context = await requireOrganizationPermission(
+    userId,
+    "accounting:write",
+    organizationId
+  );
+
+  await connectToDatabase();
+
+  const existing = await ProductModel.findOne({
+    _id: productId,
+    organizationId: context.organization.id,
+  })
+    .select("_id sku")
+    .lean();
+
+  if (!existing) {
+    throw new NotFoundError("Product not found in this organization.");
+  }
+
+  const movementRef = await StockMovementModel.findOne({
+    organizationId: context.organization.id,
+    productId,
+  })
+    .select("_id")
+    .lean();
+
+  if (movementRef) {
+    throw new ConflictError(
+      "Product is referenced by inventory movements and cannot be deleted. Deactivate it instead."
+    );
+  }
+
+  await ProductModel.deleteOne({
+    _id: productId,
+    organizationId: context.organization.id,
+  });
+
+  await AuditLogModel.create({
+    organizationId: context.organization.id,
+    actorUserId: userId,
+    action: "product.deleted",
+    entityType: "Product",
+    entityId: productId,
+    metadata: { sku: existing.sku },
+  });
+
+  return { deleted: true, id: productId };
 }

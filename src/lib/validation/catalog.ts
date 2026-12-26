@@ -56,9 +56,6 @@ export const createProductSchema = z.object({
   cogsAccountId: z.string().uuid().nullable().optional(),
   purchaseExpenseAccountId: z.string().uuid().nullable().optional(),
   salesTaxPayableAccountId: z.string().uuid().nullable().optional(),
-  openingStockQuantity: nonNegativeDecimalSchema.optional().default("0.00"),
-  openingStockDate: z.coerce.date().optional(),
-  idempotencyKey: z.string().trim().min(4).max(128).optional(),
 });
 
 export const updateProductSchema = z.object({
@@ -81,6 +78,14 @@ export const updateProductSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+export const updateProductAccountMappingsSchema = z.object({
+  inventoryAssetAccountId: z.string().uuid().nullable().optional(),
+  salesRevenueAccountId: z.string().uuid().nullable().optional(),
+  cogsAccountId: z.string().uuid().nullable().optional(),
+  purchaseExpenseAccountId: z.string().uuid().nullable().optional(),
+  salesTaxPayableAccountId: z.string().uuid().nullable().optional(),
+});
+
 export const listProductsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   categoryId: z.string().uuid().optional(),
@@ -89,6 +94,10 @@ export const listProductsQuerySchema = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((v) => (v === undefined ? undefined : v === "true")),
+  sortBy: z
+    .enum(["createdAt", "name", "sku", "sellingPrice", "purchasePrice"])
+    .default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

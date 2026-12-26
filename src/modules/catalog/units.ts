@@ -1,5 +1,6 @@
 import type { ClientSession } from "mongoose";
 import { connectToDatabase } from "@/lib/db/mongodb";
+import { ProductModel } from "@/lib/db/models/catalog/product.model";
 import { UnitOfMeasurementModel } from "@/lib/db/models/catalog/unit.model";
 import { AuditLogModel } from "@/lib/db/models/audit-log.model";
 import { ConflictError, NotFoundError } from "@/lib/security/errors";
@@ -175,4 +176,68 @@ export async function updateUnit(
         isActive: updated.isActive,
       }
     : null;
+}
+
+export async function deleteUnit(
+  userId: string,
+  organizationId: string,
+  unitId: string
+) {
+  const context = await requireOrganizationPermission(
+    userId,
+    "accounting:write",
+    organizationId
+  );
+
+  await connectToDatabase();
+
+  const existing = await UnitOfMeasurementModel.findOne({
+    _id: unitId,
+    organizationId: context.organization.id,
+  })
+    .select("_id unitCode symbol isSystem")
+    .lean();
+
+  if (!existing) {
+    throw new NotFoundError("Unit not found in this organization.");
+  }
+
+  if (existing.isSystem) {
+    throw new ConflictError(
+      "System units cannot be deleted. Deactivate it instead."
+    );
+  }
+
+  const productRef = await ProductModel.findOne({
+    organizationId: context.organization.id,
+    $or: [
+      { unitId },
+      { unitOfMeasurement: existing.symbol },
+      { unitOfMeasurement: existing.unitCode },
+    ],
+  })
+    .select("_id")
+    .lean();
+
+  if (productRef) {
+    throw new ConflictError(
+      "Unit is referenced by existing products and cannot be deleted. Deactivate it instead."
+    );
+  }
+
+  await UnitOfMeasurementModel.deleteOne({
+    _id: unitId,
+    organizationId: context.organization.id,
+  });
+
+  await AuditLogModel.create({
+    organizationId: context.organization.id,
+    actorUserId: userId,
+    action: "unit.deleted",
+    entityType: "UnitOfMeasurement",
+    entityId: unitId,
+    metadata: { unitCode: existing.unitCode },
+  });
+
+  return { deleted: true, id: unitId };
 }

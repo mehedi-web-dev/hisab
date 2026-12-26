@@ -315,4 +315,99 @@ describe("Phase 3.4 Products, Categories, Units & Inventory Foundation", () => {
       ForbiddenError
     );
   });
+
+  it("creates product without generating journal entries", async () => {
+    const { createProduct } = await import("@/modules/catalog/products");
+
+    mockProductModel.findOne.mockReturnValue({
+      select: () => ({ lean: async () => null }),
+    });
+    mockProductModel.create.mockResolvedValue([
+      {
+        toObject: () => ({
+          _id: PROD_ID,
+          organizationId: ORG_ID,
+          sku: "PROD-100",
+          name: "Laser Printer",
+          description: null,
+          categoryId: null,
+          productType: ProductType.PRODUCT,
+          unitId: null,
+          unitOfMeasurement: "PCS",
+          purchasePrice: toDecimal128("15000.00"),
+          sellingPrice: toDecimal128("18500.00"),
+          currency: "BDT",
+          taxRate: toDecimal128("15.00"),
+          isInventoryTracked: true,
+          minimumStockLevel: toDecimal128("2.00"),
+          preferredVendorId: null,
+          inventoryAssetAccountId: null,
+          salesRevenueAccountId: null,
+          cogsAccountId: null,
+          purchaseExpenseAccountId: null,
+          salesTaxPayableAccountId: null,
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+      },
+    ]);
+
+    const created = await createProduct(USER_ID, ORG_ID, {
+      sku: "PROD-100",
+      name: "Laser Printer",
+      purchasePrice: "15000.00",
+      sellingPrice: "18500.00",
+      taxRate: "15.00",
+      minimumStockLevel: "2.00",
+    });
+
+    expect(created.sku).toBe("PROD-100");
+    expect(mockJournalEntryModel.create).not.toHaveBeenCalled();
+    expect(mockJournalLineModel.create).not.toHaveBeenCalled();
+  });
+
+  it("prevents deleting categories and units referenced by products", async () => {
+    const { deleteCategory } = await import("@/modules/catalog/categories");
+    const { deleteUnit } = await import("@/modules/catalog/units");
+
+    mockCategoryModel.findOne
+      .mockReturnValueOnce({
+        select: () => ({
+          lean: async () => ({
+            _id: CAT_A,
+            categoryCode: "ELEC",
+            name: "Electronics",
+          }),
+        }),
+      })
+      .mockReturnValueOnce({
+        select: () => ({ lean: async () => null }),
+      });
+    mockProductModel.findOne.mockReturnValueOnce({
+      select: () => ({ lean: async () => ({ _id: PROD_ID }) }),
+    });
+
+    await expect(
+      deleteCategory(USER_ID, ORG_ID, CAT_A)
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    mockUnitModel.findOne.mockReturnValueOnce({
+      select: () => ({
+        lean: async () => ({
+          _id: "unit-custom",
+          unitCode: "CTN",
+          symbol: "ctn",
+          isSystem: false,
+        }),
+      }),
+    });
+    mockProductModel.findOne.mockReturnValueOnce({
+      select: () => ({ lean: async () => ({ _id: PROD_ID }) }),
+    });
+
+    await expect(
+      deleteUnit(USER_ID, ORG_ID, "unit-custom")
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
 });

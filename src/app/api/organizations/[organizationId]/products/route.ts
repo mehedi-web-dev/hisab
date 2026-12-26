@@ -19,6 +19,8 @@ export async function GET(request: Request, { params }: RouteParams) {
       categoryId: searchParams.get("categoryId") ?? undefined,
       productType: searchParams.get("productType") ?? undefined,
       isActive: searchParams.get("isActive") ?? undefined,
+      sortBy: searchParams.get("sortBy") ?? undefined,
+      sortOrder: searchParams.get("sortOrder") ?? undefined,
       page: searchParams.get("page") ?? undefined,
       limit: searchParams.get("limit") ?? undefined,
     });

@@ -1,5 +1,6 @@
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { ProductCategoryModel } from "@/lib/db/models/catalog/product-category.model";
+import { ProductModel } from "@/lib/db/models/catalog/product.model";
 import { AuditLogModel } from "@/lib/db/models/audit-log.model";
 import { AppError, ConflictError, NotFoundError } from "@/lib/security/errors";
 import {
@@ -120,14 +121,19 @@ export async function createCategory(
 
   const duplicate = await ProductCategoryModel.findOne({
     organizationId: context.organization.id,
-    categoryCode: input.categoryCode,
+    $or: [
+      { categoryCode: input.categoryCode },
+      { name: new RegExp(`^${input.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+    ],
   })
-    .select("_id")
+    .select("_id categoryCode name")
     .lean();
 
   if (duplicate) {
     throw new ConflictError(
-      `Category code "${input.categoryCode}" already exists in this organization.`
+      duplicate.categoryCode === input.categoryCode
+        ? `Category code "${input.categoryCode}" already exists in this organization.`
+        : `Category name "${input.name}" already exists in this organization.`
     );
   }
 
@@ -207,7 +213,24 @@ export async function updateCategory(
   }
 
   const updates: Record<string, unknown> = {};
-  if (input.name !== undefined) updates.name = input.name;
+  if (input.name !== undefined) {
+    const duplicateName = await ProductCategoryModel.findOne({
+      organizationId: context.organization.id,
+      _id: { $ne: categoryId },
+      name: new RegExp(
+        `^${input.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+        "i"
+      ),
+    })
+      .select("_id")
+      .lean();
+    if (duplicateName) {
+      throw new ConflictError(
+        `Category name "${input.name}" already exists in this organization.`
+      );
+    }
+    updates.name = input.name;
+  }
   if (input.description !== undefined) updates.description = input.description;
   if (input.parentCategoryId !== undefined) {
     updates.parentCategoryId = input.parentCategoryId;
@@ -240,4 +263,66 @@ export async function updateCategory(
         isActive: updated.isActive,
       }
     : null;
+}
+
+export async function deleteCategory(
+  userId: string,
+  organizationId: string,
+  categoryId: string
+) {
+  const context = await requireOrganizationPermission(
+    userId,
+    "accounting:write",
+    organizationId
+  );
+
+  await connectToDatabase();
+
+  const existing = await ProductCategoryModel.findOne({
+    _id: categoryId,
+    organizationId: context.organization.id,
+  })
+    .select("_id categoryCode name")
+    .lean();
+
+  if (!existing) {
+    throw new NotFoundError("Product category not found in this organization.");
+  }
+
+  const [productRef, childRef] = await Promise.all([
+    ProductModel.findOne({
+      organizationId: context.organization.id,
+      categoryId,
+    })
+      .select("_id")
+      .lean(),
+    ProductCategoryModel.findOne({
+      organizationId: context.organization.id,
+      parentCategoryId: categoryId,
+    })
+      .select("_id")
+      .lean(),
+  ]);
+
+  if (productRef || childRef) {
+    throw new ConflictError(
+      "Category is referenced by products or subcategories and cannot be deleted. Deactivate it instead."
+    );
+  }
+
+  await ProductCategoryModel.deleteOne({
+    _id: categoryId,
+    organizationId: context.organization.id,
+  });
+
+  await AuditLogModel.create({
+    organizationId: context.organization.id,
+    actorUserId: userId,
+    action: "product_category.deleted",
+    entityType: "ProductCategory",
+    entityId: categoryId,
+    metadata: { categoryCode: existing.categoryCode, name: existing.name },
+  });
+
+  return { deleted: true, id: categoryId };
 }

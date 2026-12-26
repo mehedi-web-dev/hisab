@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { requireSessionUser } from "@/lib/auth/session";
 import { assertSameOrigin } from "@/lib/security/csrf";
 import { toSafeErrorResponse } from "@/lib/security/errors";
-import { getCategoryById, updateCategory } from "@/modules/catalog/categories";
+import {
+  deleteCategory,
+  getCategoryById,
+  updateCategory,
+} from "@/modules/catalog/categories";
 
 interface RouteParams {
   params: Promise<{ organizationId: string; categoryId: string }>;
@@ -33,6 +37,18 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       body
     );
     return NextResponse.json({ category });
+  } catch (error) {
+    return toSafeErrorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request, { params }: RouteParams) {
+  try {
+    assertSameOrigin(request);
+    const user = await requireSessionUser();
+    const { organizationId, categoryId } = await params;
+    const result = await deleteCategory(user.id, organizationId, categoryId);
+    return NextResponse.json(result);
   } catch (error) {
     return toSafeErrorResponse(error);
   }
