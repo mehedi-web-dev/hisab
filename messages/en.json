@@ -578,7 +578,21 @@
     "transactionSaved": "Transaction recorded successfully.",
     "invalidAmount": "Enter a valid amount greater than zero.",
     "selectBothAccounts": "Select both a category and a payment account.",
-    "viewAllEntries": "All Journal Entries"
+    "viewAllEntries": "All Journal Entries",
+    "incomeVsLastMonth": "\"Income\" vs last month",
+    "expenseVsLastMonth": "\"Expense\" vs last month",
+    "increase": "{pct}% more",
+    "decrease": "{pct}% less",
+    "noChange": "0% change",
+    "draftsPending": "{count} draft entry waiting to post",
+    "review": "Review",
+    "dailyTotal": "Total",
+    "remaining": "Balance",
+    "descriptionPrefix": "Description:",
+    "receivableLabel": "Receivable",
+    "payableLabel": "Payable",
+    "totalContactsLabel": "Total",
+    "searchContactsPlaceholder": "Search by name or phone..."
   },
   "settingsHub": {
     "profileSection": "Account & Workspace",
@@ -597,6 +611,14 @@
     "help": "Help & Support",
     "helpDesc": "Multi-tenant double-entry accounting powered by HISAB",
     "logout": "Log Out",
-    "activeRole": "Role"
+    "activeRole": "Role",
+    "userIdLabel": "User ID:",
+    "copied": "Copied",
+    "premium": "Premium",
+    "activities": "Activities",
+    "liveSupport": "Live Support",
+    "community": "Community",
+    "allAccounting": "All Accounting & Reports",
+    "languageRow": "Language (ভাষা)"
   }
 }

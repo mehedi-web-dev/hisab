@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Eye, FileText, Pencil, Plus, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  FileText,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Search,
+  User,
+} from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { formatLocaleAmount } from "@/lib/accounting/report-export";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +60,11 @@ interface PartyManagerClientProps {
   organizationName: string;
   defaultCurrency: string;
   canWrite: boolean;
+  summaryTotals?: {
+    receivable: string;
+    payable: string;
+    totalContacts: number;
+  };
   initialItems: PartyItem[];
   initialPagination: PartyPagination;
 }
@@ -81,17 +96,20 @@ function normalizePartyRecord(raw: Record<string, unknown>, partyType: PartyType
 export function PartyManagerClient({
   partyType,
   organizationId,
-  organizationName,
+  organizationName: _organizationName,
   defaultCurrency,
   canWrite,
+  summaryTotals,
   initialItems,
   initialPagination,
 }: PartyManagerClientProps) {
   const t = useTranslations("parties");
+  const tHome = useTranslations("home");
   const tNav = useTranslations("nav");
   const tCommon = useTranslations("accounting.common");
   const tRootCommon = useTranslations("common");
   const locale = useLocale();
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const isCustomer = partyType === "CUSTOMER";
   const endpointBase = isCustomer
@@ -315,49 +333,109 @@ export function PartyManagerClient({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Mobile-friendly Customers / Vendors Switcher */}
-      <div className="inline-grid w-full max-w-xs grid-cols-2 rounded-2xl border border-slate-200 bg-white p-1 shadow-2xs">
-        <Link
-          href="/contacts/customers"
-          className={`flex min-h-[38px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
-            isCustomer
-              ? "bg-blue-700 text-white"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          {tNav("customers")}
-        </Link>
-        <Link
-          href="/contacts/vendors"
-          className={`flex min-h-[38px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
-            !isCustomer
-              ? "bg-blue-700 text-white"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          {tNav("vendors")}
-        </Link>
-      </div>
+    <div className="space-y-4">
+      {/* Reference Screenshot 3: 3-Column Receivable / Payable / Total Summary Card */}
+      {summaryTotals && (
+        <div className="grid grid-cols-3 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-2xs">
+          <div className="flex flex-col items-center justify-center px-2 py-3.5 text-center">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-red-500">
+              <ArrowDown className="h-3.5 w-3.5" />
+              {tHome("receivableLabel")}
+            </span>
+            <span className="mt-1 text-base font-bold tabular-nums text-red-500 sm:text-lg">
+              {formatLocaleAmount(summaryTotals.receivable, locale)}
+            </span>
+          </div>
 
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0f2744]">
-            {isCustomer ? t("customerTitle") : t("vendorTitle")}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {isCustomer
-              ? t("customerSubtitle", { org: organizationName })
-              : t("vendorSubtitle", { org: organizationName })}
-          </p>
+          <div className="flex flex-col items-center justify-center border-x border-slate-100 px-2 py-3.5 text-center">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+              <ArrowUp className="h-3.5 w-3.5" />
+              {tHome("payableLabel")}
+            </span>
+            <span className="mt-1 text-base font-bold tabular-nums text-emerald-600 sm:text-lg">
+              {formatLocaleAmount(summaryTotals.payable, locale)}
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center justify-center bg-[#ebf2fe] px-2 py-3.5 text-center">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#1a73e8]">
+              <User className="h-3.5 w-3.5" />
+              {tHome("totalContactsLabel")}
+            </span>
+            <span className="mt-1 text-base font-bold tabular-nums text-[#1a73e8] sm:text-lg">
+              {summaryTotals.totalContacts}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Customers / Vendors Switcher */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="inline-grid w-full max-w-xs grid-cols-2 rounded-2xl border border-slate-100 bg-white p-1 shadow-2xs">
+          <Link
+            href="/contacts/customers"
+            className={`flex min-h-[36px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
+              isCustomer
+                ? "bg-[#1a73e8] text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {tNav("customers")}
+          </Link>
+          <Link
+            href="/contacts/vendors"
+            className={`flex min-h-[36px] items-center justify-center rounded-xl text-xs font-semibold transition-colors ${
+              !isCustomer
+                ? "bg-[#1a73e8] text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {tNav("vendors")}
+          </Link>
         </div>
 
-        {canWrite && (
-          <Button onClick={openCreateForm}>
-            <Plus className="h-4 w-4" />
-            {isCustomer ? t("createCustomer") : t("createVendor")}
-          </Button>
-        )}
+        <div className="hidden sm:block">
+          {canWrite && (
+            <Button
+              onClick={openCreateForm}
+              className="bg-[#1a73e8] hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" />
+              {isCustomer ? t("createCustomer") : t("createVendor")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Reference-style Pill Search & Status Filter */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 rounded-full border border-slate-100 bg-white shadow-2xs">
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            className="h-11 w-full rounded-full bg-transparent pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            placeholder={tHome("searchContactsPlaceholder")}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+
+        <select
+          aria-label={tCommon("status")}
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-11 rounded-full border border-slate-100 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-2xs focus:outline-none"
+        >
+          <option value="ALL">{t("allStatuses")}</option>
+          <option value="ACTIVE">{t("active")}</option>
+          <option value="INACTIVE">{t("inactive")}</option>
+        </select>
       </div>
 
       {feedback && (
@@ -576,38 +654,6 @@ export function PartyManagerClient({
         </Card>
       )}
 
-      {/* Search & Status Filter */}
-      <Card>
-        <CardContent className="grid gap-3 p-4 sm:grid-cols-3">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-            <Input
-              className="pl-9"
-              placeholder={t("searchPlaceholder")}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
-
-          <select
-            aria-label={tCommon("status")}
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="flex h-10 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            <option value="ALL">{t("allStatuses")}</option>
-            <option value="ACTIVE">{t("active")}</option>
-            <option value="INACTIVE">{t("inactive")}</option>
-          </select>
-        </CardContent>
-      </Card>
-
       {/* Table */}
       <Card>
         <CardContent className="p-0">
@@ -623,75 +669,85 @@ export function PartyManagerClient({
             </div>
           ) : (
             <>
-              {/* Mobile Contact Cards */}
-              <div className="divide-y divide-slate-100 md:hidden">
+              {/* Mobile Contact Cards (Screenshot 3 style) */}
+              <div className="space-y-2.5 p-2 md:hidden">
                 {items.map((item) => (
-                  <div key={item.id} className="space-y-2.5 p-4">
-                    <div className="flex items-start justify-between gap-3">
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-[#f2ebeb] bg-[#faf7f7] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-xs font-bold text-blue-700">
-                          {item.name.slice(0, 2).toUpperCase()}
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ebf2fe] text-[#1a73e8]">
+                          <User className="h-5 w-5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="truncate text-sm font-semibold text-slate-900">
-                              {item.name}
-                            </p>
-                            <Badge variant={item.isActive ? "success" : "muted"}>
-                              {item.isActive ? t("active") : t("inactive")}
-                            </Badge>
-                          </div>
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {item.name}
+                          </p>
                           <p className="truncate text-xs text-slate-500">
-                            {item.code}
-                            {item.phone ? ` · ${item.phone}` : ""}
-                            {item.companyName ? ` · ${item.companyName}` : ""}
+                            {item.phone ?? item.email ?? item.code}
                           </p>
                         </div>
                       </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-sm font-bold tabular-nums text-blue-700">
-                          {item.currency}{" "}
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-sm font-bold tabular-nums text-red-500">
                           {formatLocaleAmount(item.outstandingBalance, locale)}
-                        </p>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenMenuId((prev) =>
+                              prev === item.id ? null : item.id
+                            )
+                          }
+                          aria-label={tCommon("actions")}
+                          className="rounded-full p-1 text-slate-400 hover:bg-white hover:text-slate-700"
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Link
-                        href={`${statementBasePath}/${item.id}/statement`}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        {t("viewStatement")}
-                      </Link>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setViewingItem(item)}
-                        aria-label={t("viewDetails")}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </Button>
-                      {canWrite && (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEditForm(item)}
-                            aria-label={tCommon("edit")}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleToggleActive(item)}
-                          >
-                            {item.isActive ? t("deactivate") : t("activate")}
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                    {openMenuId === item.id && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2.5">
+                        <Link
+                          href={`${statementBasePath}/${item.id}/statement`}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          {t("viewStatement")}
+                        </Link>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setViewingItem(item)}
+                          aria-label={t("viewDetails")}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        {canWrite && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditForm(item)}
+                              aria-label={tCommon("edit")}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleToggleActive(item)}
+                            >
+                              {item.isActive ? t("deactivate") : t("activate")}
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -934,6 +990,17 @@ export function PartyManagerClient({
         onConfirm={() => void executeSave()}
         onCancel={() => setConfirmOpeningOpen(false)}
       />
+
+      {canWrite && (
+        <button
+          type="button"
+          onClick={openCreateForm}
+          aria-label={isCustomer ? t("createCustomer") : t("createVendor")}
+          className="fixed right-4 bottom-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#1a73e8] text-white shadow-lg transition-transform hover:bg-blue-700 active:scale-95 sm:hidden print:hidden"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
+      )}
     </div>
   );
 }

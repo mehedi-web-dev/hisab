@@ -3,8 +3,6 @@ import { connectToDatabase } from "@/lib/db/mongodb";
 import { AccountModel } from "@/lib/db/models/accounting/account.model";
 import { JournalEntryModel } from "@/lib/db/models/accounting/journal-entry.model";
 import { JournalLineModel } from "@/lib/db/models/accounting/journal-line.model";
-import { CustomerModel } from "@/lib/db/models/parties/customer.model";
-import { VendorModel } from "@/lib/db/models/parties/vendor.model";
 import {
   AccountType,
   JournalEntryStatus,
@@ -14,7 +12,6 @@ import {
 } from "@/lib/db/types";
 import { hasPermission } from "@/lib/permissions/roles";
 import { resolveTenantContext } from "@/modules/organizations/tenant";
-import { getPartyOutstandingBalancesMap } from "@/modules/parties/subledger";
 import {
   MobileHomeDashboard,
   type DashboardTransactionItem,
@@ -27,7 +24,7 @@ export default async function DashboardOverviewPage() {
 
   await connectToDatabase();
 
-  const [accounts, postedEntries, customers, vendors] = await Promise.all([
+  const [accounts, postedEntries, draftCount] = await Promise.all([
     AccountModel.find({ organizationId, isActive: true })
       .select("_id code name type category")
       .sort({ code: 1 })
@@ -40,8 +37,10 @@ export default async function DashboardOverviewPage() {
       .sort({ entryDate: -1, createdAt: -1 })
       .limit(200)
       .lean(),
-    CustomerModel.find({ organizationId }).select("_id").lean(),
-    VendorModel.find({ organizationId }).select("_id").lean(),
+    JournalEntryModel.countDocuments({
+      organizationId,
+      status: JournalEntryStatus.DRAFT,
+    }),
   ]);
 
   const entryIds = postedEntries.map((e) => e._id);
@@ -53,29 +52,6 @@ export default async function DashboardOverviewPage() {
         .select("journalEntryId accountId debit credit")
         .lean()
     : [];
-
-  const [customerBalances, vendorBalances] = await Promise.all([
-    getPartyOutstandingBalancesMap(
-      organizationId,
-      "CUSTOMER",
-      customers.map((c) => c._id)
-    ),
-    getPartyOutstandingBalancesMap(
-      organizationId,
-      "VENDOR",
-      vendors.map((v) => v._id)
-    ),
-  ]);
-
-  let totalReceivablesUnits = BigInt(0);
-  for (const val of customerBalances.values()) {
-    totalReceivablesUnits += parseDecimalToMinorUnits(val);
-  }
-
-  let totalPayablesUnits = BigInt(0);
-  for (const val of vendorBalances.values()) {
-    totalPayablesUnits += parseDecimalToMinorUnits(val);
-  }
 
   const accountMap = new Map(
     accounts.map((a) => [
@@ -94,55 +70,19 @@ export default async function DashboardOverviewPage() {
   const now = new Date();
   const todayKey = now.toISOString().slice(0, 10);
   const monthKey = now.toISOString().slice(0, 7);
+  const prevMonthDate = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)
+  );
+  const prevMonthKey = prevMonthDate.toISOString().slice(0, 7);
 
-  let cashUnits = BigInt(0);
   let todayIncome = BigInt(0);
   let todayExpense = BigInt(0);
   let monthlyIncome = BigInt(0);
   let monthlyExpense = BigInt(0);
+  let prevMonthlyIncome = BigInt(0);
+  let prevMonthlyExpense = BigInt(0);
   let totalIncome = BigInt(0);
   let totalExpense = BigInt(0);
-
-  // Sum cash/bank asset accounts across all posted lines
-  const allPostedLines = await JournalLineModel.aggregate<{
-    _id: string;
-    debitSum: string | number | null;
-    creditSum: string | number | null;
-  }>([
-    { $match: { organizationId } },
-    {
-      $lookup: {
-        from: "journal_entries",
-        localField: "journalEntryId",
-        foreignField: "_id",
-        as: "entry",
-      },
-    },
-    { $unwind: "$entry" },
-    { $match: { "entry.status": JournalEntryStatus.POSTED } },
-    {
-      $group: {
-        _id: "$accountId",
-        debitSum: { $sum: "$debit" },
-        creditSum: { $sum: "$credit" },
-      },
-    },
-  ]);
-
-  for (const row of allPostedLines) {
-    const acc = accountMap.get(row._id);
-    if (!acc || acc.type !== AccountType.ASSET) continue;
-    const isCashLike =
-      acc.category?.toUpperCase().includes("CASH") ||
-      acc.category?.toUpperCase().includes("BANK") ||
-      acc.name.toLowerCase().includes("cash") ||
-      acc.name.toLowerCase().includes("bank");
-    if (isCashLike) {
-      const dr = parseDecimalToMinorUnits(decimal128ToFixed(row.debitSum));
-      const cr = parseDecimalToMinorUnits(decimal128ToFixed(row.creditSum));
-      cashUnits += dr - cr;
-    }
-  }
 
   const transactions: DashboardTransactionItem[] = [];
 
@@ -180,11 +120,13 @@ export default async function DashboardOverviewPage() {
     if (revNet > BigInt(0)) {
       totalIncome += revNet;
       if (mKey === monthKey) monthlyIncome += revNet;
+      if (mKey === prevMonthKey) prevMonthlyIncome += revNet;
       if (dayKey === todayKey) todayIncome += revNet;
     }
     if (expNet > BigInt(0)) {
       totalExpense += expNet;
       if (mKey === monthKey) monthlyExpense += expNet;
+      if (mKey === prevMonthKey) prevMonthlyExpense += expNet;
       if (dayKey === todayKey) todayExpense += expNet;
     }
 
@@ -221,24 +163,28 @@ export default async function DashboardOverviewPage() {
   return (
     <MobileHomeDashboard
       organizationId={organizationId}
-      organizationName={context.organization.name}
       currency={context.organization.currency}
-      cashBalance={minorUnitsToFixed(cashUnits)}
-      totalReceivables={minorUnitsToFixed(totalReceivablesUnits)}
-      totalPayables={minorUnitsToFixed(totalPayablesUnits)}
+      draftCount={draftCount}
       metricsByPeriod={{
         today: {
           income: minorUnitsToFixed(todayIncome),
           expense: minorUnitsToFixed(todayExpense),
+          balance: minorUnitsToFixed(todayIncome - todayExpense),
         },
         monthly: {
           income: minorUnitsToFixed(monthlyIncome),
           expense: minorUnitsToFixed(monthlyExpense),
+          balance: minorUnitsToFixed(monthlyIncome - monthlyExpense),
         },
         total: {
           income: minorUnitsToFixed(totalIncome),
           expense: minorUnitsToFixed(totalExpense),
+          balance: minorUnitsToFixed(totalIncome - totalExpense),
         },
+      }}
+      previousMonth={{
+        income: minorUnitsToFixed(prevMonthlyIncome),
+        expense: minorUnitsToFixed(prevMonthlyExpense),
       }}
       transactions={transactions}
       accounts={accounts.map((a) => ({

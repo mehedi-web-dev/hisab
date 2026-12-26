@@ -578,7 +578,21 @@
     "transactionSaved": "লেনদেন সফলভাবে সংরক্ষিত হয়েছে।",
     "invalidAmount": "শূন্যের চেয়ে বড় একটি সঠিক পরিমাণ লিখুন।",
     "selectBothAccounts": "ক্যাটাগরি এবং পেমেন্ট অ্যাকাউন্ট নির্বাচন করুন।",
-    "viewAllEntries": "সকল জার্নাল এন্ট্রি"
+    "viewAllEntries": "সকল জার্নাল এন্ট্রি",
+    "incomeVsLastMonth": "\"আয়\" গত মাস থেকে",
+    "expenseVsLastMonth": "\"ব্যয়\" গত মাস থেকে",
+    "increase": "{pct}% বেশি",
+    "decrease": "{pct}% কম",
+    "noChange": "০% পরিবর্তন",
+    "draftsPending": "{count}টি খসড়া এন্ট্রি পোস্টের অপেক্ষায়",
+    "review": "দেখুন",
+    "dailyTotal": "মোট",
+    "remaining": "অবশিষ্ট",
+    "descriptionPrefix": "বিবরণ:",
+    "receivableLabel": "পাবো",
+    "payableLabel": "দিবো",
+    "totalContactsLabel": "মোট",
+    "searchContactsPlaceholder": "নাম বা ফোন নম্বর দিয়ে খুঁজুন..."
   },
   "settingsHub": {
     "profileSection": "অ্যাকাউন্ট ও ওয়ার্কস্পেস",
@@ -597,6 +611,14 @@
     "help": "সহায়তা ও সাপোর্ট",
     "helpDesc": "HISAB দ্বারা পরিচালিত ডাবল-এন্ট্রি অ্যাকাউন্টিং",
     "logout": "লগ আউট",
-    "activeRole": "ভূমিকা"
+    "activeRole": "ভূমিকা",
+    "userIdLabel": "ইউজার আইডি:",
+    "copied": "কপি হয়েছে",
+    "premium": "প্রিমিয়াম",
+    "activities": "অ্যাক্টিভিটিস",
+    "liveSupport": "লাইভ সাপোর্ট",
+    "community": "কমিউনিটি",
+    "allAccounting": "সকল অ্যাকাউন্টিং ও রিপোর্ট",
+    "languageRow": "ভাষা (Language)"
   }
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   ArrowLeftRight,
+  ArrowUpDown,
   BarChart3,
   Bell,
   BookOpen,
@@ -13,18 +14,22 @@ import {
   Crown,
   FileSpreadsheet,
   FolderTree,
-  Grid2x2,
   Landmark,
   LayoutDashboard,
+  ListChecks,
+  Menu,
   PieChart,
+  PlusSquare,
   Scale,
   Settings,
   ShieldCheck,
+  Star,
   Store,
   TrendingUp,
   UserCheck,
   Users,
   X,
+  Zap,
 } from "lucide-react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { LanguageSwitcher } from "@/components/shared/language-switcher";
@@ -44,6 +49,7 @@ interface DashboardShellProps {
   activeOrganizationId: string;
   activeRole: string;
   subscriptionPlanCode?: string;
+  draftCount?: number;
   organizations: SwitcherOrganization[];
 }
 
@@ -53,13 +59,14 @@ export function DashboardShell({
   activeOrganizationId,
   activeRole,
   subscriptionPlanCode = "FREE",
+  draftCount = 0,
   organizations,
 }: DashboardShellProps) {
   const tBrand = useTranslations("brand");
   const tNav = useTranslations("nav");
   const tMobileNav = useTranslations("mobileNav");
   const pathname = usePathname();
-  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const primaryNavItems = [
     { href: "/dashboard", label: tNav("overview"), icon: LayoutDashboard },
@@ -156,8 +163,12 @@ export function DashboardShell({
     pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   const isContactsActive = pathname.startsWith("/contacts");
   const isReportsActive = pathname.startsWith("/accounting/reports");
+  const isJournalActive = pathname.startsWith("/accounting/journal-entries");
   const isAccountingActive =
-    pathname.startsWith("/accounting") && !isReportsActive;
+    pathname.startsWith("/accounting") && !isReportsActive && !isJournalActive;
+  const isSettingsPage = pathname === "/settings";
+
+  const initials = (user.name ?? user.email).slice(0, 2).toUpperCase();
 
   function renderNavLinks(onNavigate?: () => void) {
     return (
@@ -174,7 +185,7 @@ export function DashboardShell({
                 onClick={onNavigate}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                   isActive
-                    ? "bg-blue-700 text-white shadow-xs"
+                    ? "bg-[#1a73e8] text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 }`}
               >
@@ -202,7 +213,7 @@ export function DashboardShell({
                   onClick={onNavigate}
                   className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
                     isActive
-                      ? "bg-blue-700 text-white shadow-xs"
+                      ? "bg-[#1a73e8] text-white shadow-xs"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                   }`}
                 >
@@ -230,7 +241,7 @@ export function DashboardShell({
                   onClick={onNavigate}
                   className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
                     isActive
-                      ? "bg-blue-700 text-white shadow-xs"
+                      ? "bg-[#1a73e8] text-white shadow-xs"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                   }`}
                 >
@@ -258,7 +269,7 @@ export function DashboardShell({
                   onClick={onNavigate}
                   className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
                     isActive
-                      ? "bg-blue-700 text-white shadow-xs"
+                      ? "bg-[#1a73e8] text-white shadow-xs"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                   }`}
                 >
@@ -274,14 +285,14 @@ export function DashboardShell({
   }
 
   return (
-    <div className="flex min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 print:bg-white">
+    <div className="flex min-h-screen overflow-x-hidden bg-[#f4f6fa] text-slate-900 print:bg-white">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex print:hidden">
-        <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-6">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-700 text-sm font-bold text-white shadow-xs">
-            H
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200/80 bg-white lg:flex print:hidden">
+        <div className="flex h-16 items-center gap-2.5 border-b border-slate-100 px-6">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1a73e8] text-white">
+            <Zap className="h-4.5 w-4.5" />
           </div>
-          <span className="text-lg font-bold tracking-tight text-slate-900">
+          <span className="text-lg font-bold tracking-tight text-[#1a73e8]">
             {tBrand("name")}
           </span>
         </div>
@@ -291,102 +302,251 @@ export function DashboardShell({
         </nav>
       </aside>
 
-      {/* Mobile "More" Bottom Sheet Drawer */}
-      {moreSheetOpen && (
-        <div className="fixed inset-0 z-50 flex items-end lg:hidden">
+      {/* Mobile Full Module Drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
-            onClick={() => setMoreSheetOpen(false)}
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setDrawerOpen(false)}
           />
-          <div className="relative z-10 max-h-[82vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-8 shadow-2xl">
-            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-300" />
-            <div className="mb-4 flex items-center justify-between">
-              <span className="text-base font-bold text-slate-900">
-                {tMobileNav("allModules")}
-              </span>
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white shadow-2xl">
+            <div className="flex h-14 items-center justify-between border-b border-slate-100 px-4">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1a73e8] text-white">
+                  <Zap className="h-4 w-4" />
+                </div>
+                <span className="text-base font-bold text-[#1a73e8]">
+                  {tBrand("name")}
+                </span>
+              </div>
               <button
                 type="button"
-                onClick={() => setMoreSheetOpen(false)}
+                onClick={() => setDrawerOpen(false)}
                 aria-label={tMobileNav("close")}
-                className="rounded-full p-2 text-slate-500 hover:bg-slate-100"
+                className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-
-            <div className="mb-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 p-3">
+            <div className="border-b border-slate-100 bg-slate-50/70 p-3 space-y-2">
               <OrganizationSwitcher
                 organizations={organizations}
                 activeOrganizationId={activeOrganizationId}
               />
               <LanguageSwitcher persistToAccount />
             </div>
-
-            <nav aria-label="Mobile all modules">
-              {renderNavLinks(() => setMoreSheetOpen(false))}
+            <nav className="flex-1 overflow-y-auto p-3" aria-label="Mobile drawer">
+              {renderNavLinks(() => setDrawerOpen(false))}
             </nav>
-          </div>
+          </aside>
         </div>
       )}
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile App Top Header */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/90 bg-white/95 px-3.5 backdrop-blur lg:hidden print:hidden">
-          <div className="flex min-w-0 items-center gap-2">
-            <Link
-              href="/dashboard"
-              className="flex shrink-0 items-center gap-2"
-            >
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-700 text-sm font-bold text-white shadow-xs">
-                H
+        {/* Reference-Matched Mobile Header + 6-Icon Secondary Navigation Strip */}
+        {!isSettingsPage && (
+          <div className="sticky top-0 z-30 bg-white lg:hidden print:hidden">
+            {/* Top Brand Row */}
+            <header className="flex h-14 items-center justify-between px-3.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  aria-label="Menu"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#1a73e8] hover:bg-blue-50"
+                >
+                  <Zap className="h-5 w-5 stroke-[2.2]" />
+                </button>
+                <Link
+                  href="/dashboard"
+                  className="text-lg font-bold tracking-tight text-[#1a73e8]"
+                >
+                  {tBrand("name")}
+                </Link>
               </div>
-              <span className="text-base font-bold tracking-tight text-slate-900">
-                {tBrand("name")}
-              </span>
-            </Link>
-            <div className="hidden min-w-0 sm:block">
-              <OrganizationSwitcher
-                organizations={organizations}
-                activeOrganizationId={activeOrganizationId}
-              />
-            </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Link
-              href="/subscription"
-              className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/70"
-              aria-label={tNav("subscription")}
+              <div className="flex items-center gap-2.5">
+                <Link
+                  href="/subscription"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#eef4ff] px-2.5 py-1 text-xs font-semibold text-[#1a73e8]"
+                >
+                  <Star className="h-3.5 w-3.5 fill-[#1a73e8] text-[#1a73e8]" />
+                  <span>{subscriptionPlanCode}</span>
+                </Link>
+
+                <Link
+                  href="/accounting/journal-entries"
+                  aria-label={tMobileNav("activity")}
+                  className="relative flex h-8 w-8 items-center justify-center rounded-full text-slate-800 hover:bg-slate-100"
+                >
+                  <Bell className="h-5 w-5 fill-slate-800 text-slate-800" />
+                  {draftCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      {draftCount > 9 ? "9+" : draftCount}
+                    </span>
+                  )}
+                </Link>
+
+                <Link
+                  href="/subscription"
+                  aria-label={tNav("subscription")}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-amber-500 hover:bg-amber-50"
+                >
+                  <Crown className="h-5 w-5 fill-amber-500 text-amber-500" />
+                </Link>
+
+                <Link
+                  href="/settings"
+                  aria-label={tNav("settings")}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-slate-800 hover:bg-slate-100"
+                >
+                  <Settings className="h-5 w-5 fill-slate-800 text-slate-800" />
+                </Link>
+              </div>
+            </header>
+
+            {/* 6-Icon Secondary Navigation Strip */}
+            <nav
+              aria-label="Mobile icon navigation"
+              className="grid grid-cols-6 border-b border-slate-100 bg-white px-2 pt-1"
             >
-              <Crown className="h-3 w-3" />
-              <span>{subscriptionPlanCode}</span>
-            </Link>
-            <Link
-              href="/accounting/journal-entries"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"
-              aria-label={tMobileNav("activity")}
-            >
-              <Bell className="h-4.5 w-4.5" />
-            </Link>
-            <Link
-              href="/settings"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"
-              aria-label={tNav("settings")}
-            >
-              <Settings className="h-4.5 w-4.5" />
-            </Link>
-            <UserMenu
-              name={user.name}
-              email={user.email}
-              role={activeRole}
-            />
+              <Link
+                href="/dashboard"
+                aria-label={tMobileNav("transactions")}
+                className="flex flex-col items-center justify-center pb-2"
+              >
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                    isTransactionsActive
+                      ? "border-[#1a73e8] bg-[#1a73e8] text-white"
+                      : "border-slate-300 bg-white text-slate-500"
+                  }`}
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </span>
+                <span
+                  className={`mt-1.5 h-0.5 w-6 rounded-full ${
+                    isTransactionsActive ? "bg-[#1a73e8]" : "bg-transparent"
+                  }`}
+                />
+              </Link>
+
+              <Link
+                href="/contacts/customers"
+                aria-label={tMobileNav("contacts")}
+                className="flex flex-col items-center justify-center pb-2"
+              >
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                    isContactsActive
+                      ? "border-[#1a73e8] bg-[#1a73e8] text-white"
+                      : "border-slate-300 bg-white text-slate-500"
+                  }`}
+                >
+                  <ArrowUpDown className="h-4 w-4" />
+                </span>
+                <span
+                  className={`mt-1.5 h-0.5 w-6 rounded-full ${
+                    isContactsActive ? "bg-[#1a73e8]" : "bg-transparent"
+                  }`}
+                />
+              </Link>
+
+              <Link
+                href="/accounting"
+                aria-label={tMobileNav("accounting")}
+                className="flex flex-col items-center justify-center pb-2"
+              >
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                    isAccountingActive
+                      ? "border-[#1a73e8] bg-[#1a73e8] text-white"
+                      : "border-slate-300 bg-white text-slate-500"
+                  }`}
+                >
+                  <ListChecks className="h-4 w-4" />
+                </span>
+                <span
+                  className={`mt-1.5 h-0.5 w-6 rounded-full ${
+                    isAccountingActive ? "bg-[#1a73e8]" : "bg-transparent"
+                  }`}
+                />
+              </Link>
+
+              <Link
+                href="/accounting/reports/income-statement"
+                aria-label={tMobileNav("reports")}
+                className="relative flex flex-col items-center justify-center pb-2"
+              >
+                <span
+                  className={`relative flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                    isReportsActive
+                      ? "border-[#1a73e8] bg-[#1a73e8] text-white"
+                      : "border-slate-300 bg-white text-slate-500"
+                  }`}
+                >
+                  <TrendingUp className="h-4 w-4" />
+                  <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#1a73e8] text-white">
+                    <Crown className="h-2 w-2" />
+                  </span>
+                </span>
+                <span
+                  className={`mt-1.5 h-0.5 w-6 rounded-full ${
+                    isReportsActive ? "bg-[#1a73e8]" : "bg-transparent"
+                  }`}
+                />
+              </Link>
+
+              <Link
+                href="/accounting/journal-entries"
+                aria-label={tNav("journalEntries")}
+                className="relative flex flex-col items-center justify-center pb-2"
+              >
+                <span
+                  className={`relative flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                    isJournalActive
+                      ? "border-[#1a73e8] bg-[#1a73e8] text-white"
+                      : "border-slate-300 bg-white text-slate-500"
+                  }`}
+                >
+                  <PlusSquare className="h-4 w-4" />
+                  <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#1a73e8] text-white">
+                    <Crown className="h-2 w-2" />
+                  </span>
+                </span>
+                <span
+                  className={`mt-1.5 h-0.5 w-6 rounded-full ${
+                    isJournalActive ? "bg-[#1a73e8]" : "bg-transparent"
+                  }`}
+                />
+              </Link>
+
+              <Link
+                href="/settings"
+                aria-label={tNav("settings")}
+                className="flex flex-col items-center justify-center pb-2"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[11px] font-bold text-white">
+                  {initials}
+                </span>
+                <span className="mt-1.5 h-0.5 w-6 rounded-full bg-transparent" />
+              </Link>
+            </nav>
           </div>
-        </header>
+        )}
 
         {/* Desktop Header */}
         <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-6 backdrop-blur lg:flex print:hidden">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
             <OrganizationSwitcher
               organizations={organizations}
               activeOrganizationId={activeOrganizationId}
@@ -396,9 +556,9 @@ export function DashboardShell({
           <div className="flex items-center gap-3">
             <Link
               href="/subscription"
-              className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 ring-1 ring-blue-200/70 hover:bg-blue-100"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#eef4ff] px-3 py-1 text-xs font-semibold text-[#1a73e8] hover:bg-blue-100"
             >
-              <Crown className="h-3.5 w-3.5" />
+              <Crown className="h-3.5 w-3.5 text-amber-500" />
               <span>{subscriptionPlanCode}</span>
             </Link>
             <LanguageSwitcher persistToAccount />
@@ -410,69 +570,10 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="flex-1 px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:p-8 lg:pb-8 print:p-0">
+        <main className="flex-1 px-3 py-3 pb-24 sm:px-6 sm:py-6 lg:p-8 print:p-0">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
-
-      {/* Mobile Bottom Navigation */}
-      <nav
-        aria-label="Mobile primary navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden"
-      >
-        <div className="mx-auto grid max-w-lg grid-cols-5">
-          <Link
-            href="/dashboard"
-            className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-              isTransactionsActive ? "text-blue-700" : "text-slate-500"
-            }`}
-          >
-            <ArrowLeftRight className="h-5 w-5" />
-            <span className="truncate">{tMobileNav("transactions")}</span>
-          </Link>
-
-          <Link
-            href="/contacts/customers"
-            className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-              isContactsActive ? "text-blue-700" : "text-slate-500"
-            }`}
-          >
-            <Users className="h-5 w-5" />
-            <span className="truncate">{tMobileNav("contacts")}</span>
-          </Link>
-
-          <Link
-            href="/accounting"
-            className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-              isAccountingActive ? "text-blue-700" : "text-slate-500"
-            }`}
-          >
-            <FolderTree className="h-5 w-5" />
-            <span className="truncate">{tMobileNav("accounting")}</span>
-          </Link>
-
-          <Link
-            href="/accounting/reports/income-statement"
-            className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-              isReportsActive ? "text-blue-700" : "text-slate-500"
-            }`}
-          >
-            <BarChart3 className="h-5 w-5" />
-            <span className="truncate">{tMobileNav("reports")}</span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => setMoreSheetOpen(true)}
-            className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-              moreSheetOpen ? "text-blue-700" : "text-slate-500"
-            }`}
-          >
-            <Grid2x2 className="h-5 w-5" />
-            <span className="truncate">{tMobileNav("more")}</span>
-          </button>
-        </div>
-      </nav>
     </div>
   );
 }

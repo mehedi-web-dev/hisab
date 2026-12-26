@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireSessionUser } from "@/lib/auth/session";
+import { connectToDatabase } from "@/lib/db/mongodb";
+import { JournalEntryModel } from "@/lib/db/models/accounting/journal-entry.model";
+import { JournalEntryStatus } from "@/lib/db/types";
 import { listUserOrganizations } from "@/modules/organizations/service";
 import { resolveTenantContext } from "@/modules/organizations/tenant";
 import { getOrganizationSubscription } from "@/modules/subscriptions/service";
@@ -28,9 +31,15 @@ export default async function DashboardLayout({
     redirect(`/${locale}/login`);
   }
 
-  const [organizations, subscription] = await Promise.all([
+  await connectToDatabase();
+
+  const [organizations, subscription, draftCount] = await Promise.all([
     listUserOrganizations(user.id),
     getOrganizationSubscription(tenantContext.organization.id),
+    JournalEntryModel.countDocuments({
+      organizationId: tenantContext.organization.id,
+      status: JournalEntryStatus.DRAFT,
+    }),
   ]);
 
   return (
@@ -43,6 +52,7 @@ export default async function DashboardLayout({
       activeOrganizationId={tenantContext.organization.id}
       activeRole={tenantContext.role}
       subscriptionPlanCode={subscription.plan.code}
+      draftCount={draftCount}
       organizations={organizations.map((org) => ({
         id: org.id,
         name: org.name,

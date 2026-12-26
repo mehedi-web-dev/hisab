@@ -3,14 +3,15 @@
 import { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
+  Bell,
   Landmark,
+  Minus,
+  MoreVertical,
   Plus,
   Search,
-  Store,
-  UserCheck,
-  Wallet,
+  TrendingDown,
+  TrendingUp,
+  X,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { formatLocaleAmount } from "@/lib/accounting/report-export";
@@ -18,7 +19,6 @@ import {
   QuickTransactionSheet,
   type QuickAccountOption,
 } from "@/components/dashboard/quick-transaction-sheet";
-import { Card, CardContent } from "@/components/ui/card";
 
 export interface DashboardTransactionItem {
   id: string;
@@ -35,19 +35,21 @@ export interface DashboardTransactionItem {
 export interface PeriodMetrics {
   income: string;
   expense: string;
+  balance: string;
 }
 
 interface MobileHomeDashboardProps {
   organizationId: string;
-  organizationName: string;
   currency: string;
-  cashBalance: string;
-  totalReceivables: string;
-  totalPayables: string;
+  draftCount: number;
   metricsByPeriod: {
     today: PeriodMetrics;
     monthly: PeriodMetrics;
     total: PeriodMetrics;
+  };
+  previousMonth: {
+    income: string;
+    expense: string;
   };
   transactions: DashboardTransactionItem[];
   accounts: QuickAccountOption[];
@@ -57,14 +59,30 @@ interface MobileHomeDashboardProps {
 
 type PeriodFilter = "today" | "monthly" | "total";
 
+function computeComparisonPct(currentStr: string, previousStr: string): {
+  pct: number;
+  direction: "up" | "down" | "flat";
+} {
+  const cur = Number(currentStr) || 0;
+  const prev = Number(previousStr) || 0;
+  if (prev === 0) {
+    if (cur === 0) return { pct: 0, direction: "flat" };
+    return { pct: 100, direction: cur > 0 ? "up" : "down" };
+  }
+  const raw = ((cur - prev) / Math.abs(prev)) * 100;
+  if (Math.abs(raw) < 0.05) return { pct: 0, direction: "flat" };
+  return {
+    pct: Math.round(Math.abs(raw) * 10) / 10,
+    direction: raw >= 0 ? "up" : "down",
+  };
+}
+
 export function MobileHomeDashboard({
   organizationId,
-  organizationName,
   currency,
-  cashBalance,
-  totalReceivables,
-  totalPayables,
+  draftCount,
   metricsByPeriod,
+  previousMonth,
   transactions,
   accounts,
   canCreateTransaction,
@@ -72,26 +90,52 @@ export function MobileHomeDashboard({
 }: MobileHomeDashboardProps) {
   const t = useTranslations("home");
   const locale = useLocale();
-  const [period, setPeriod] = useState<PeriodFilter>("monthly");
+  const [period, setPeriod] = useState<PeriodFilter>("total");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [showComparison, setShowComparison] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const activeMetrics = metricsByPeriod[period];
 
-  const incomeNum = Math.max(0, Number(activeMetrics.income) || 0);
-  const expenseNum = Math.max(0, Number(activeMetrics.expense) || 0);
-  const totalFlow = incomeNum + expenseNum;
-  const incomePct = totalFlow > 0 ? Math.round((incomeNum / totalFlow) * 100) : 50;
+  const incomeComp = useMemo(
+    () =>
+      computeComparisonPct(metricsByPeriod.monthly.income, previousMonth.income),
+    [metricsByPeriod.monthly.income, previousMonth.income]
+  );
+  const expenseComp = useMemo(
+    () =>
+      computeComparisonPct(
+        metricsByPeriod.monthly.expense,
+        previousMonth.expense
+      ),
+    [metricsByPeriod.monthly.expense, previousMonth.expense]
+  );
+
+  const currentMonthLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-US", {
+        month: "long",
+      }).format(new Date()),
+    [locale]
+  );
 
   const categories = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { id: string; name: string; count: number }>();
     for (const tx of transactions) {
-      if (tx.categoryId) {
-        map.set(tx.categoryId, tx.categoryName);
+      if (!tx.categoryId) continue;
+      const existing = map.get(tx.categoryId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(tx.categoryId, {
+          id: tx.categoryId,
+          name: tx.categoryName,
+          count: 1,
+        });
       }
     }
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+    return Array.from(map.values());
   }, [transactions]);
 
   const filteredTransactions = useMemo(() => {
@@ -118,11 +162,25 @@ export function MobileHomeDashboard({
   }, [transactions, period, selectedCategory, searchQuery]);
 
   const groupedByDate = useMemo(() => {
-    const groups = new Map<string, DashboardTransactionItem[]>();
+    const groups = new Map<
+      string,
+      {
+        items: DashboardTransactionItem[];
+        incomeSum: number;
+        expenseSum: number;
+      }
+    >();
     for (const tx of filteredTransactions) {
       const dateKey = tx.entryDate.slice(0, 10);
-      const existing = groups.get(dateKey) ?? [];
-      existing.push(tx);
+      const existing = groups.get(dateKey) ?? {
+        items: [],
+        incomeSum: 0,
+        expenseSum: 0,
+      };
+      existing.items.push(tx);
+      const amt = Number(tx.amount) || 0;
+      if (tx.kind === "INCOME") existing.incomeSum += amt;
+      if (tx.kind === "EXPENSE") existing.expenseSum += amt;
       groups.set(dateKey, existing);
     }
     return Array.from(groups.entries());
@@ -130,271 +188,324 @@ export function MobileHomeDashboard({
 
   const formatDateHeading = (isoDate: string) =>
     new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-US", {
-      weekday: "short",
       day: "numeric",
-      month: "short",
+      month: "long",
       year: "numeric",
     }).format(new Date(`${isoDate}T00:00:00Z`));
 
-  return (
-    <div className="space-y-4">
-      {/* Period Switcher + Organization Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-slate-500">
-            {organizationName}
-          </p>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-            {t("balance")}
-          </h1>
-        </div>
+  const formatTime = (isoDateTime: string) =>
+    new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(isoDateTime));
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
-          {(["today", "monthly", "total"] as const).map((tab) => (
+  return (
+    <div className="mx-auto max-w-3xl space-y-3 lg:max-w-5xl">
+      {/* Income / Expense vs Last Month Comparison Card */}
+      {showComparison && (
+        <div className="relative rounded-2xl border border-slate-100 bg-white px-4 py-3 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setShowComparison(false)}
+            aria-label="Dismiss"
+            className="absolute top-2.5 right-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
+          >
+            <X className="h-3 w-3" />
+          </button>
+
+          <div className="grid grid-cols-2 divide-x divide-slate-200 pr-5 text-center">
+            <div className="px-2">
+              <div className="flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600">
+                {incomeComp.direction === "up" ? (
+                  <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <TrendingDown className="h-3.5 w-3.5 text-red-500" />
+                )}
+                <span>{t("incomeVsLastMonth")}</span>
+              </div>
+              <p
+                className={`mt-0.5 text-sm font-bold ${
+                  incomeComp.direction === "down"
+                    ? "text-red-500"
+                    : "text-emerald-600"
+                }`}
+              >
+                {incomeComp.direction === "flat"
+                  ? t("noChange")
+                  : incomeComp.direction === "up"
+                    ? t("increase", { pct: incomeComp.pct })
+                    : t("decrease", { pct: incomeComp.pct })}
+              </p>
+            </div>
+
+            <div className="px-2">
+              <div className="flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600">
+                {expenseComp.direction === "up" ? (
+                  <TrendingUp className="h-3.5 w-3.5 text-red-500" />
+                ) : (
+                  <TrendingDown className="h-3.5 w-3.5 text-emerald-600" />
+                )}
+                <span>{t("expenseVsLastMonth")}</span>
+              </div>
+              <p
+                className={`mt-0.5 text-sm font-bold ${
+                  expenseComp.direction === "up"
+                    ? "text-red-500"
+                    : "text-emerald-600"
+                }`}
+              >
+                {expenseComp.direction === "flat"
+                  ? t("noChange")
+                  : expenseComp.direction === "up"
+                    ? t("increase", { pct: expenseComp.pct })
+                    : t("decrease", { pct: expenseComp.pct })}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Draft Reminder Strip (only when real draft entries exist) */}
+      {draftCount > 0 && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#fff8e1] px-3.5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+              <Bell className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+            </span>
+            <p className="truncate text-xs font-medium text-amber-900">
+              {t("draftsPending", { count: draftCount })}
+            </p>
+          </div>
+          <Link
+            href="/accounting/journal-entries"
+            className="shrink-0 rounded-full bg-amber-500 px-3.5 py-1 text-xs font-semibold text-white hover:bg-amber-600"
+          >
+            {t("review")}
+          </Link>
+        </div>
+      )}
+
+      {/* Today / Current Month / Total Summary Card */}
+      <div className="rounded-2xl border border-slate-100 bg-white p-3.5 shadow-2xs sm:p-4">
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { key: "today", label: t("today") },
+              { key: "monthly", label: currentMonthLabel },
+              { key: "total", label: t("total") },
+            ] as const
+          ).map((tab) => (
             <button
-              key={tab}
+              key={tab.key}
               type="button"
-              onClick={() => setPeriod(tab)}
-              className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-colors ${
-                period === tab
-                  ? "bg-blue-700 text-white"
-                  : "text-slate-600 hover:text-slate-900"
+              onClick={() => setPeriod(tab.key)}
+              className={`min-h-[38px] rounded-xl px-2 text-xs font-semibold transition-colors sm:text-sm ${
+                period === tab.key
+                  ? "bg-[#1a73e8] text-white shadow-2xs"
+                  : "border border-slate-100 bg-slate-50/70 text-slate-700 hover:bg-slate-100"
               }`}
             >
-              {t(tab)}
+              {tab.label}
             </button>
           ))}
         </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          <div>
+            <p className="text-xs font-medium text-emerald-600">
+              {t("income")}
+            </p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-emerald-600 sm:text-lg">
+              {formatLocaleAmount(activeMetrics.income, locale)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-red-500">{t("expense")}</p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-red-500 sm:text-lg">
+              {formatLocaleAmount(activeMetrics.expense, locale)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-[#1a73e8]">
+              {t("remaining")}
+            </p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-[#1a73e8] sm:text-lg">
+              {formatLocaleAmount(activeMetrics.balance, locale)}
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* Balance + Income / Expense Hero Card */}
-      <Card className="border-slate-200/90 bg-white">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
-                <Wallet className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-medium text-slate-500">
-                  {t("balance")}
-                </p>
-                <p className="text-2xl font-bold tracking-tight text-blue-700">
-                  {currency} {formatLocaleAmount(cashBalance, locale)}
-                </p>
-              </div>
-            </div>
-            <Link
-              href="/accounting/journal-entries"
-              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-            >
-              {t("viewAllEntries")}
-            </Link>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <ArrowDownLeft className="h-3.5 w-3.5" />
-                <span>{t("income")}</span>
-              </div>
-              <p className="mt-1 text-base font-bold text-emerald-700 sm:text-lg">
-                {currency} {formatLocaleAmount(activeMetrics.income, locale)}
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-red-100 bg-red-50/70 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-red-700">
-                <ArrowUpRight className="h-3.5 w-3.5" />
-                <span>{t("expense")}</span>
-              </div>
-              <p className="mt-1 text-base font-bold text-red-700 sm:text-lg">
-                {currency} {formatLocaleAmount(activeMetrics.expense, locale)}
-              </p>
-            </div>
-          </div>
-
-          {/* Income vs Expense Comparison Bar */}
-          <div className="mt-4">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
-              <span>{t("incomeVsExpense")}</span>
-              <span>
-                {incomePct}% / {100 - incomePct}%
-              </span>
-            </div>
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-red-100">
-              <div
-                className="bg-emerald-500 transition-all"
-                style={{ width: `${incomePct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Receivables & Payables Quick Links */}
-          <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3">
-            <Link
-              href="/contacts/customers"
-              className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs hover:bg-slate-100"
-            >
-              <span className="flex items-center gap-1.5 font-medium text-slate-600">
-                <UserCheck className="h-3.5 w-3.5 text-blue-700" />
-                {t("receivables")}
-              </span>
-              <span className="font-semibold text-slate-900">
-                {currency} {formatLocaleAmount(totalReceivables, locale)}
-              </span>
-            </Link>
-            <Link
-              href="/contacts/vendors"
-              className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs hover:bg-slate-100"
-            >
-              <span className="flex items-center gap-1.5 font-medium text-slate-600">
-                <Store className="h-3.5 w-3.5 text-blue-700" />
-                {t("payables")}
-              </span>
-              <span className="font-semibold text-slate-900">
-                {currency} {formatLocaleAmount(totalPayables, locale)}
-              </span>
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Search & Category Filter Pills */}
-      <div className="space-y-2.5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t("searchPlaceholder")}
-            className="h-11 w-full rounded-2xl border border-slate-200 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-          />
-        </div>
-
-        {categories.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* Category Filter Pills + Blue 3-Dot Action */}
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto rounded-2xl border border-slate-100 bg-white px-2.5 py-2 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory("ALL")}
+            aria-label={t("allCategories")}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              selectedCategory === "ALL"
+                ? "border-[#1a73e8] bg-[#eef4ff] text-[#1a73e8]"
+                : "border-slate-200 bg-white text-slate-500"
+            }`}
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
+          {categories.map((cat) => (
             <button
+              key={cat.id}
               type="button"
-              onClick={() => setSelectedCategory("ALL")}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                selectedCategory === "ALL"
-                  ? "bg-blue-700 text-white"
-                  : "border border-slate-200 bg-white text-slate-600"
+              onClick={() =>
+                setSelectedCategory((prev) => (prev === cat.id ? "ALL" : cat.id))
+              }
+              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                selectedCategory === cat.id
+                  ? "bg-[#1a73e8] text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
             >
-              {t("allCategories")}
+              {cat.name} {cat.count}
             </button>
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  selectedCategory === cat.id
-                    ? "bg-blue-700 text-white"
-                    : "border border-slate-200 bg-white text-slate-600"
-                }`}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </div>
-        )}
+          ))}
+        </div>
+
+        <Link
+          href="/accounting/accounts"
+          aria-label={t("viewAllEntries")}
+          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1a73e8] text-white shadow-2xs hover:bg-blue-700"
+        >
+          <MoreVertical className="h-4 w-4" />
+        </Link>
+      </div>
+
+      {/* Search Input */}
+      <div className="relative rounded-2xl border border-slate-100 bg-white shadow-2xs">
+        <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={t("searchPlaceholder")}
+          className="h-11 w-full rounded-2xl bg-transparent pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+        />
       </div>
 
       {/* Date-Wise Grouped Transaction Cards */}
       {groupedByDate.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-10 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-              <Landmark className="h-6 w-6" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-slate-800">
-              {t("noTransactions")}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {t("noTransactionsHint")}
-            </p>
-          </CardContent>
-        </Card>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-white py-10 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+            <Landmark className="h-6 w-6" />
+          </div>
+          <p className="mt-3 text-sm font-semibold text-slate-800">
+            {t("noTransactions")}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {t("noTransactionsHint")}
+          </p>
+        </div>
       ) : (
-        <div className="space-y-4">
-          {groupedByDate.map(([dateKey, items]) => (
-            <div key={dateKey} className="space-y-2">
-              <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                {formatDateHeading(dateKey)}
-              </h2>
-              <div className="space-y-2">
-                {items.map((tx) => {
-                  const isIncome = tx.kind === "INCOME";
-                  const isExpense = tx.kind === "EXPENSE";
-                  return (
-                    <Link
-                      key={tx.id}
-                      href="/accounting/journal-entries"
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs transition-colors hover:bg-slate-50"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
-                            isIncome
-                              ? "bg-emerald-50 text-emerald-700"
-                              : isExpense
-                                ? "bg-red-50 text-red-700"
-                                : "bg-blue-50 text-blue-700"
-                          }`}
-                        >
-                          {isIncome ? (
-                            <ArrowDownLeft className="h-5 w-5" />
-                          ) : isExpense ? (
-                            <ArrowUpRight className="h-5 w-5" />
-                          ) : (
-                            <Landmark className="h-5 w-5" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            {tx.description}
-                          </p>
-                          <p className="truncate text-xs text-slate-500">
-                            {tx.categoryName} · {tx.entryNumber}
-                            {tx.reference ? ` · ${tx.reference}` : ""}
-                          </p>
-                        </div>
-                      </div>
+        <div className="space-y-3.5">
+          {groupedByDate.map(([dateKey, group]) => {
+            const net = group.incomeSum - group.expenseSum;
+            return (
+              <div key={dateKey} className="space-y-2">
+                <div className="flex items-center justify-between px-1 text-xs">
+                  <span className="font-medium text-slate-500">
+                    {formatDateHeading(dateKey)}
+                  </span>
+                  <div className="flex items-center gap-2.5 font-semibold tabular-nums">
+                    <span className="text-slate-500">{t("dailyTotal")}</span>
+                    <span className="text-emerald-600">
+                      {formatLocaleAmount(group.incomeSum.toFixed(2), locale)}
+                    </span>
+                    <span className="text-red-500">
+                      {formatLocaleAmount(group.expenseSum.toFixed(2), locale)}
+                    </span>
+                    <span className="text-[#1a73e8]">
+                      {formatLocaleAmount(net.toFixed(2), locale)}
+                    </span>
+                  </div>
+                </div>
 
-                      <div className="shrink-0 text-right">
-                        <p
-                          className={`text-sm font-bold ${
-                            isIncome
-                              ? "text-emerald-600"
-                              : isExpense
-                                ? "text-red-600"
-                                : "text-slate-800"
-                          }`}
-                        >
-                          {isIncome ? "+" : isExpense ? "-" : ""}
-                          {currency} {formatLocaleAmount(tx.amount, locale)}
+                <div className="space-y-2">
+                  {group.items.map((tx) => {
+                    const isIncome = tx.kind === "INCOME";
+                    const isExpense = tx.kind === "EXPENSE";
+                    const cardTone = isExpense
+                      ? "bg-[#fdf6f6] border-[#f8e7e7]"
+                      : isIncome
+                        ? "bg-[#f3faf6] border-[#dcf3e6]"
+                        : "bg-white border-slate-100";
+
+                    return (
+                      <Link
+                        key={tx.id}
+                        href="/accounting/journal-entries"
+                        className={`block rounded-2xl border p-3.5 transition-colors hover:brightness-[0.98] ${cardTone}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-medium text-slate-700 shadow-2xs">
+                            {tx.categoryName}
+                          </span>
+                          <span
+                            className={`text-base font-bold tabular-nums ${
+                              isIncome
+                                ? "text-emerald-600"
+                                : isExpense
+                                  ? "text-red-500"
+                                  : "text-slate-800"
+                            }`}
+                          >
+                            {formatLocaleAmount(tx.amount, locale)}
+                          </span>
+                        </div>
+
+                        <p className="mt-2 truncate text-sm font-medium text-slate-800">
+                          {t("descriptionPrefix")} {tx.description}
                         </p>
-                      </div>
-                    </Link>
-                  );
-                })}
+
+                        <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className={`flex h-4 w-4 items-center justify-center rounded-full ${
+                                isIncome
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : isExpense
+                                    ? "bg-red-100 text-red-600"
+                                    : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {isIncome ? (
+                                <Plus className="h-2.5 w-2.5" />
+                              ) : (
+                                <Minus className="h-2.5 w-2.5" />
+                              )}
+                            </span>
+                            <span>{formatTime(tx.entryDate)}</span>
+                            <span className="text-slate-400">
+                              · {currency}
+                            </span>
+                          </span>
+                          <MoreVertical className="h-4 w-4 text-slate-400" />
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* Floating Action Button for Adding Transactions */}
+      {/* Floating Blue + Button */}
       {canCreateTransaction && (
         <button
           type="button"
           onClick={() => setSheetOpen(true)}
           aria-label={t("addTransaction")}
-          className="fixed right-4 bottom-20 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-blue-700 text-white shadow-lg transition-transform hover:bg-blue-800 active:scale-95 lg:right-8 lg:bottom-8 print:hidden"
+          className="fixed right-4 bottom-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#1a73e8] text-white shadow-lg transition-transform hover:bg-blue-700 active:scale-95 lg:right-8 lg:bottom-8 print:hidden"
         >
           <Plus className="h-6 w-6" />
         </button>
